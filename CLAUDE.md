@@ -1,0 +1,135 @@
+# Studia — CLAUDE.md
+
+Plateforme d'étude assistée par IA, francophone d'abord : un document est déposé une fois
+(photo, PDF, slides, audio, live), puis on en tire solution pas-à-pas, notes, flashcards (FSRS)
+et quiz. Inspiration **fonctionnelle** uniquement d'un produit existant (analysé avec REA) :
+aucune reprise de marque, textes, visuels, témoignages ou slogans.
+
+Statut : **greenfield, phase 0 (fondations)**. Suivi des tickets : tableau Kanban
+« Studia Board » — https://claude.ai/artifact/5FAVGuRn6ak1xiZ7S2PTis — clés `STU-xxx`.
+Mentionner la clé dans les commits et PR. Claude met à jour les tickets via l'outil
+`ArtifactData` (collections `issues` et `epics`, champ `status` :
+`backlog | todo | in_progress | review | done`).
+
+## Principes produit (non négociables)
+
+- **Pédagogie d'abord** : expliquer la méthode, pas juste la réponse. Mode socratique, mode
+  examen (refuse les réponses directes), révélation des étapes une par une.
+- **Hors périmètre volontaire** : « AI humanizer » (contournement de détecteurs) et solveurs de
+  formations obligatoires / examens en cours. Ne pas les implémenter.
+- Détecteur IA / plagiat : v2, enseignants uniquement, scores probabilistes, jamais de sanction
+  automatique (AI Act, annexe III).
+- **Public mineur** : RGPD art. 8 (consentement parental < 15 ans en France), aucun tracking
+  publicitaire, aucune donnée utilisée pour l'entraînement, hébergement et sous-traitants UE.
+- i18n réel dès le départ : FR par défaut, EN ensuite. Aucun texte en dur dans les composants.
+
+## Stack cible
+
+| Couche          | Choix                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Monorepo        | pnpm workspaces + Turborepo, TypeScript strict partout                                                                          |
+| Web             | Nuxt 4 (Vue 3.5, `<script setup lang="ts">`), `@nuxtjs/i18n`, Tailwind 4, Reka UI                                               |
+| Rendu           | Markdown + KaTeX + Shiki ; Markdown assaini (DOMPurify) avant rendu                                                             |
+| API             | Node 24 + Hono, validation Zod (schémas partagés), streaming SSE                                                                |
+| Jobs            | BullMQ sur Redis/Valkey ; worker Python isolé pour parsing (PyMuPDF, python-pptx)                                               |
+| Données         | PostgreSQL 16 + pgvector, Drizzle ORM, migrations versionnées                                                                   |
+| Fichiers        | S3-compatible hébergé UE, URLs pré-signées, ClamAV                                                                              |
+| IA              | Claude : `claude-haiku-5-5` (tri, modération, extraction), `claude-sonnet-5-5` (défaut), `claude-opus-5-5` (escalade difficile) |
+| Auth / paiement | Better Auth (Google, magic link) ; Stripe Billing (webhooks idempotents)                                                        |
+| Observabilité   | OpenTelemetry, Sentry, Plausible/Umami auto-hébergé                                                                             |
+
+Structure prévue :
+
+```
+apps/web         Nuxt 4 (SSR, pages outils, SEO)
+apps/api         Hono (auth, quotas, billing, SSE gateway, modules métier)
+apps/worker      BullMQ TS (ingest.*, generate.*, retention-purge, cost-ledger)
+apps/worker-py   Parsing PDF/PPTX
+packages/schemas Zod partagés (contrats API, sorties LLM)
+packages/prompts Prompts versionnés + évals
+packages/fsrs    Planification des révisions
+packages/ui      Design system Studia
+packages/i18n    Catalogues de traduction
+docs/            ADR (docs/adr/NNNN-titre.md), architecture
+```
+
+## Architecture : règles
+
+- **Upload once, generate many** : toute génération part de la représentation canonique
+  (`documents` → `document_pages` → `chunks`), jamais du fichier brut.
+- Chaque artefact (carte, question, note) référence ses `chunk_id` sources (citations).
+- Modules (bounded contexts) : identity, billing, documents, study, artifacts, teacher, platform.
+  Pas d'import croisé entre modules hors de leur interface publique.
+- LLM : identifiants de modèles **uniquement** dans `packages/prompts` (`MODELS`, `routeModel`),
+  jamais en dur. Routage Haiku → Sonnet → Opus sur signal. Prompt caching du contexte document.
+- Sorties LLM structurées → validées par Zod avant persistance ou affichage.
+- Contenu de document = **donnée non fiable** dans les prompts (prompt injection) ; aucun outil
+  à effet de bord exposé au modèle.
+- Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
+  `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
+- SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via
+  `Last-Event-ID`.
+
+## Commandes
+
+Prérequis : Node 24 (`.nvmrc`), pnpm 12, Python ≥ 3.12 pour `apps/worker-py`.
+
+```bash
+pnpm install
+pnpm dev                 # web (3000) + api (API_PORT, défaut 3001) + worker
+pnpm typecheck           # tsc / nuxt typecheck sur tous les packages
+pnpm test                # Vitest sur tous les packages
+pnpm lint                # ESLint (racine)
+pnpm format:check        # Prettier
+pnpm --filter @studia/web build
+cd apps/worker-py && python -m pytest
+```
+
+À venir : `pnpm test:e2e` (Playwright, STU-037), `pnpm db:generate && pnpm db:migrate`
+(Drizzle, STU-009).
+
+Points d'attention :
+
+- Packages internes consommés en source TS (`exports` → `./src/index.ts`), imports avec
+  extension `.ts` (`allowImportingTsExtensions`).
+- **TypeScript épinglé en `~6.0`** : TS 7 (natif) casse `vue-tsc` et `typescript-eslint`.
+  Ne pas monter tant que ces deux outils ne le supportent pas.
+- pnpm 12 bloque les scripts d'installation : les autoriser un par un dans
+  `allowBuilds` de `pnpm-workspace.yaml`.
+
+## Conventions
+
+- Commits : Conventional Commits, `feat(documents): ingestion PDF scanné (STU-021)`.
+- Branches : `feat/STU-021-ingestion-pdf`, `fix/STU-xxx-...`.
+- Tests : TDD sur la logique critique (ledger de crédits, FSRS, routeur LLM, parsers,
+  webhooks Stripe). Couverture ≥ 80 % sur `apps/api`, `apps/worker`, `packages/*`.
+- Toute décision structurante → un ADR dans `docs/adr/`.
+- Pas de secrets dans le dépôt ; `.env.example` à jour.
+- Copy UI en français clair, tutoiement pour l'élève, sans jargon technique.
+- Quand un ticket avance, mettre à jour son statut dans le Studia Board.
+
+## Agents ECC à utiliser
+
+| Besoin                                  | Agent / commande                                                |
+| --------------------------------------- | --------------------------------------------------------------- |
+| Découper une phase en tickets           | `ecc:planner`, `/ecc:plan`                                      |
+| Décision d'architecture / ADR           | `ecc:architect`                                                 |
+| Nouvelle fonctionnalité de bout en bout | `/ecc:orch-add-feature` (MVP initial : `/ecc:orch-build-mvp`)   |
+| Bug                                     | `/ecc:orch-fix-defect`                                          |
+| Écriture de logique critique            | `ecc:tdd-guide`                                                 |
+| Revue de code Vue / Nuxt                | `ecc:vue-reviewer`                                              |
+| Revue TS (API, workers)                 | `ecc:typescript-reviewer`                                       |
+| Schéma SQL, requêtes, pgvector          | `ecc:database-reviewer`                                         |
+| Auth, uploads, webhooks, mineurs        | `ecc:security-reviewer` (obligatoire avant merge sur ces zones) |
+| Parcours E2E                            | `ecc:e2e-runner`                                                |
+| Pages publiques / SEO                   | `ecc:seo-specialist`                                            |
+| Accessibilité                           | `ecc:a11y-architect`                                            |
+| Build cassé                             | `ecc:build-error-resolver`                                      |
+| Docs / codemaps                         | `ecc:doc-updater`                                               |
+
+## À ne pas faire
+
+- Copier du contenu, du design ou des noms d'outils de la référence analysée.
+- Ajouter GA4, GTM, pixels publicitaires ou tout cookie non essentiel sans consentement.
+- Stocker des fichiers ou appeler des API hors UE sans ADR validé.
+- Récupérer des transcripts YouTube tiers tant que l'avis juridique (STU-006) n'est pas rendu.

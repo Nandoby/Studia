@@ -1,0 +1,20 @@
+[project]
+name = "studia-parse"
+version = "0.0.0"
+description = "Worker Python de Studia : parsing PDF et PPTX (STU-017)."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
