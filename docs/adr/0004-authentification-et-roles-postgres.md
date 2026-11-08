@@ -77,5 +77,5 @@ fermeture des pools, sortie forcée après 10 s) ; version lue depuis `package.j
 - L'API importe les opérateurs Drizzle via `@studia/db` : Better Auth tire une variante de
   `drizzle-orm` (pair `kysely`) dont les types ne sont pas compatibles avec ceux de `@studia/db`.
 - Mise en production bloquée tant qu'un fournisseur d'email UE n'est pas branché.
-- À faire : règle ESLint interdisant `sql.raw` / `.unsafe()` / l'import direct de `postgres` hors
-  `packages/db` (bloquée par le hook de protection de la config ESLint, à appliquer à la main).
+- Règle ESLint (`eslint.config.mjs`, STU-060) : `sql.raw`, `.unsafe()` et l'import direct de
+  `postgres` ou `drizzle-orm` sont interdits hors `packages/db`.
