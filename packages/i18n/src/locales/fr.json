@@ -1,0 +1,62 @@
+{
+  "app": {
+    "logoLabel": "Studia, accueil",
+    "skipToContent": "Aller au contenu",
+    "mainNav": "Navigation principale",
+    "footer": "Studia, l’étude guidée pas à pas."
+  },
+  "home": {
+    "metaTitle": "Studia : comprends tes cours, révise mieux",
+    "metaDescription": "Dépose un cours ou un exercice : Studia t’explique la méthode pas à pas, puis en tire des fiches, des flashcards et des quiz.",
+    "title": "Qu’étudies-tu aujourd’hui ?",
+    "lead": "Dépose ton cours, on t’aide à le comprendre étape par étape.",
+    "cta": "Commencer"
+  },
+  "theme": {
+    "legend": "Thème d’affichage",
+    "system": "Auto",
+    "light": "Clair",
+    "dark": "Sombre"
+  },
+  "locale": {
+    "label": "Langue"
+  },
+  "designSystem": {
+    "metaTitle": "Design system",
+    "title": "Design system",
+    "lead": "Couleurs, typographie et composants de base de Studia.",
+    "colors": "Couleurs",
+    "typography": "Typographie",
+    "components": "Composants",
+    "displaySample": "Comprendre, pas juste répondre.",
+    "bodySample": "Studia explique la méthode avant la réponse, une étape à la fois.",
+    "highlightSample": "Le surligneur met en valeur l’essentiel.",
+    "linkSample": "Un lien dans le texte",
+    "buttons": {
+      "primary": "Action principale",
+      "accent": "Mettre en avant",
+      "secondary": "Action secondaire",
+      "ghost": "Action discrète",
+      "loading": "Envoi en cours"
+    },
+    "field": {
+      "label": "Email de ton parent",
+      "hint": "On lui enverra un lien pour confirmer.",
+      "error": "Cette adresse n’a pas l’air valide."
+    },
+    "card": {
+      "title": "Une carte",
+      "body": "Les cartes regroupent un contenu sur une surface distincte."
+    }
+  },
+  "errors": {
+    "notFoundTitle": "Page introuvable",
+    "notFoundBody": "Cette page n’existe pas ou a été déplacée.",
+    "genericTitle": "Une erreur est survenue",
+    "genericBody": "Réessaie dans un instant.",
+    "backHome": "Revenir à l’accueil"
+  },
+  "form": {
+    "required": "obligatoire"
+  }
+}

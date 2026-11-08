@@ -1,0 +1,62 @@
+{
+  "app": {
+    "logoLabel": "Studia, home",
+    "skipToContent": "Skip to content",
+    "mainNav": "Main navigation",
+    "footer": "Studia, step-by-step guided study."
+  },
+  "home": {
+    "metaTitle": "Studia: understand your lessons, study smarter",
+    "metaDescription": "Upload a lesson or an exercise: Studia walks you through the method step by step, then turns it into notes, flashcards and quizzes.",
+    "title": "What are you studying today?",
+    "lead": "Upload your lesson and we'll help you understand it, one step at a time.",
+    "cta": "Get started"
+  },
+  "theme": {
+    "legend": "Display theme",
+    "system": "Auto",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "locale": {
+    "label": "Language"
+  },
+  "designSystem": {
+    "metaTitle": "Design system",
+    "title": "Design system",
+    "lead": "Studia's colours, typography and base components.",
+    "colors": "Colours",
+    "typography": "Typography",
+    "components": "Components",
+    "displaySample": "Understand, don't just answer.",
+    "bodySample": "Studia explains the method before the answer, one step at a time.",
+    "highlightSample": "The highlighter brings out what matters.",
+    "linkSample": "A link within the text",
+    "buttons": {
+      "primary": "Primary action",
+      "accent": "Highlight",
+      "secondary": "Secondary action",
+      "ghost": "Subtle action",
+      "loading": "Sending"
+    },
+    "field": {
+      "label": "Your parent's email",
+      "hint": "We'll send them a link to confirm.",
+      "error": "This address doesn't look valid."
+    },
+    "card": {
+      "title": "A card",
+      "body": "Cards group content on a distinct surface."
+    }
+  },
+  "errors": {
+    "notFoundTitle": "Page not found",
+    "notFoundBody": "This page doesn't exist or has moved.",
+    "genericTitle": "Something went wrong",
+    "genericBody": "Please try again in a moment.",
+    "backHome": "Back to home"
+  },
+  "form": {
+    "required": "required"
+  }
+}

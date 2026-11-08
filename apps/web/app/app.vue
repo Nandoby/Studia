@@ -1,10 +1,13 @@
 <script setup lang="ts">
-// Écran provisoire : l'accueil réel arrive avec STU-034, l'i18n avec STU-014.
+useDocumentLocale();
+// Thème posé au niveau de l'app (et non du layout) : toute page en bénéficie, même sans layout.
+useTheme();
 </script>
 
 <template>
-  <main>
-    <h1>Studia</h1>
-    <p>Qu'est-ce que tu veux étudier aujourd'hui ?</p>
-  </main>
+  <!-- Annonce le titre de la nouvelle page aux lecteurs d'écran (4.1.3). -->
+  <NuxtRouteAnnouncer />
+  <NuxtLayout>
+    <NuxtPage />
+  </NuxtLayout>
 </template>

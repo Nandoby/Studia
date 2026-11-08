@@ -1,0 +1,153 @@
+/*
+ * Design system Studia — « Cahier & encre » (ADR-0006).
+ * Les valeurs de couleur reprennent exactement src/tokens.ts (vérifié par tokens.test.ts).
+ * Polices auto-hébergées (@fontsource) : aucune requête vers un CDN tiers (RGPD).
+ */
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/fraunces";
+
+/* Composants du layer (hors du projet Nuxt qui l'étend). */
+@source "../../components";
+
+/* Thème clair : défaut. */
+:root {
+  color-scheme: light;
+  --paper: #fbf8f1;
+  --surface: #ffffff;
+  --surface-muted: #f3ede0;
+  --ink: #1b2a41;
+  --ink-muted: #55607a;
+  --border: #e4dccb;
+  --border-strong: #8c8373;
+  --primary: #1b2a41;
+  --on-primary: #fbf8f1;
+  --accent: #e8772e;
+  --on-accent: #1b2a41;
+  --highlight: #fcd9b8;
+  --link: #a84a12;
+  --focus: #2e5fa8;
+  --danger: #b42318;
+  --success: #1e7048;
+}
+
+/* Thème sombre : préférence système, sauf choix explicite du clair. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #121a26;
+    --surface: #1c2638;
+    --surface-muted: #172030;
+    --ink: #ede6d6;
+    --ink-muted: #a3adbd;
+    --border: #2b3850;
+    --border-strong: #6b778a;
+    --primary: #ede6d6;
+    --on-primary: #121a26;
+    --accent: #f0975a;
+    --on-accent: #121a26;
+    --highlight: #5a3416;
+    --link: #f0975a;
+    --focus: #8db4f2;
+    --danger: #f59a8f;
+    --success: #7bd3a6;
+  }
+}
+
+/* Thème sombre : choix explicite. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #121a26;
+  --surface: #1c2638;
+  --surface-muted: #172030;
+  --ink: #ede6d6;
+  --ink-muted: #a3adbd;
+  --border: #2b3850;
+  --border-strong: #6b778a;
+  --primary: #ede6d6;
+  --on-primary: #121a26;
+  --accent: #f0975a;
+  --on-accent: #121a26;
+  --highlight: #5a3416;
+  --link: #f0975a;
+  --focus: #8db4f2;
+  --danger: #f59a8f;
+  --success: #7bd3a6;
+}
+
+/* Utilitaires Tailwind : bg-paper, text-ink, border-border-strong, ring-focus… */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-highlight: var(--highlight);
+  --color-link: var(--link);
+  --color-focus: var(--focus);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
+
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  a {
+    color: var(--link);
+    text-decoration-line: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  /* Focus toujours visible au clavier (2.4.7), contraste ≥ 3:1 (2.4.13). */
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--highlight);
+    color: var(--ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

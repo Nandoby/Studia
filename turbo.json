@@ -5,6 +5,7 @@
     "NODE_ENV",
     "API_PORT",
     "WEB_ORIGIN",
+    "NUXT_PUBLIC_I18N_BASE_URL",
     "DATABASE_URL",
     "REDIS_URL",
     "ANTHROPIC_API_KEY",
