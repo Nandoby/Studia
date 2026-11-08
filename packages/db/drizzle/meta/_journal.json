@@ -43,6 +43,34 @@
       "when": 1794150368323,
       "tag": "0005_auth_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794156327216,
+      "tag": "0006_consent_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794156720482,
+      "tag": "0007_consent_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794156731741,
+      "tag": "0008_consent_grants_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794159597389,
+      "tag": "0009_consent_hardening",
+      "breakpoints": true
     }
   ]
 }

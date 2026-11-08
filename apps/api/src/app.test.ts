@@ -4,6 +4,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import pkg from "../package.json" with { type: "json" };
 import { createApp } from "./app.ts";
 import type { AuthService } from "./modules/identity/auth.ts";
+import { createConsentService } from "./modules/identity/consent.ts";
+import { createConsoleMailer } from "./modules/identity/mailer.ts";
 
 const WEB = "http://localhost:3000";
 // Connexion jamais ouverte (postgres.js se connecte à la première requête).
@@ -20,6 +22,11 @@ function makeApp(auth: Partial<AuthService> = {}) {
     webOrigin: WEB,
     auth: fullAuth,
     apiDb: unusedDb.db,
+    consent: createConsentService({
+      authDb: unusedDb.db,
+      mailer: createConsoleMailer(() => {}),
+      webOrigin: WEB,
+    }),
     clientIp: () => "203.0.113.7",
   });
   return { app, auth: fullAuth };

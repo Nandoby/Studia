@@ -485,8 +485,9 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
       expect(await pgError(auth`update users set role = 'admin' where id = ${bob}`)).toMatch(
         /permission denied/,
       );
+      // Âge déjà déclaré : refus par le trigger users_age_guard (STU-012).
       expect(await pgError(auth`update users set age_band = 'adult' where id = ${alice}`)).toMatch(
-        /permission denied/,
+        /âge déjà déclaré/,
       );
       expect(await pgError(auth`update users set email = 'x@x.test' where id = ${bob}`)).toMatch(
         /permission denied/,
@@ -511,6 +512,202 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
       expect(await pgError(auth`select id from documents`)).toMatch(/permission denied/);
       expect(await pgError(auth`select id from credit_ledger`)).toMatch(/permission denied/);
       expect(await pgError(auth`set role studia_app`)).toMatch(/permission denied/);
+    });
+  });
+
+  describe("âge et consentement parental (STU-012)", () => {
+    let auth: postgres.Sql;
+
+    beforeAll(() => {
+      auth = postgres(testDb.urlAs("studia_auth"), { max: 1, onnotice: () => {} });
+    });
+    afterAll(async () => {
+      await auth?.end();
+    });
+
+    /** Compte tout juste créé par l'authentification : âge non déclaré. */
+    async function freshUser(): Promise<string> {
+      const id = randomUUID();
+      await db.insert(users).values({ id, email: `${id}@example.test` });
+      return id;
+    }
+
+    /** Demande de consentement en attente, créée comme le ferait le service. */
+    async function pendingConsent(userId: string) {
+      const token = randomUUID();
+      const [row] = await auth<{ id: string }[]>`
+        insert into guardian_consents (user_id, guardian_email, token_hash, expires_at)
+        values (${userId}, ${`tuteur-${token}@example.test`}, ${token},
+                now() + interval '7 days') returning id`;
+      return row?.id as string;
+    }
+
+    /** Raccourcir une demande est permis (jamais la prolonger). */
+    async function expire(consentId: string) {
+      await auth`update guardian_consents set expires_at = now() - interval '1 minute'
+                 where id = ${consentId}`;
+    }
+
+    async function grant(consentId: string) {
+      await auth`update guardian_consents set granted_at = now(), evidence_hash = 'h',
+                 token_hash = null where id = ${consentId}`;
+    }
+
+    function insertDocumentAs(userId: string) {
+      return withUser(db, userId, (tx) =>
+        tx.insert(documents).values({ ownerId: userId, kind: "pdf", title: "Cours" }),
+      );
+    }
+
+    it.each([
+      [2012, 1, "u15"],
+      [2011, 11, "u15"],
+      [2011, 10, "15_17"],
+      [2008, 11, "15_17"],
+      [2008, 10, "adult"],
+    ] as const)("calcule la tranche d'âge (%i-%i au 2026-11-08 → %s)", async (y, m, band) => {
+      const [row] = await db.execute<{ band: string }>(
+        sql`select studia_age_band(${y}, ${m}, '2026-11-08T12:00:00Z') as band`,
+      );
+      expect(row?.band).toBe(band);
+    });
+
+    it("enregistre une déclaration d'âge cohérente, une seule fois", async () => {
+      const id = await freshUser();
+      await auth`update users set birth_year = 2014, birth_month = 3, age_band = 'u15'
+                 where id = ${id}`;
+      expect(
+        await pgError(
+          auth`update users set birth_year = 2000, birth_month = 1, age_band = 'adult'
+               where id = ${id}`,
+        ),
+      ).toMatch(/âge déjà déclaré/);
+    });
+
+    it("refuse une tranche d'âge incohérente ou une naissance future", async () => {
+      const id = await freshUser();
+      expect(
+        await pgError(
+          auth`update users set birth_year = 2014, birth_month = 3, age_band = 'adult'
+               where id = ${id}`,
+        ),
+      ).toMatch(/incohérente/);
+      expect(
+        await pgError(
+          auth`update users set birth_year = 2099, birth_month = 1, age_band = 'u15'
+               where id = ${id}`,
+        ),
+      ).toMatch(/incohérente/);
+      expect(await pgError(auth`update users set age_band = 'adult' where id = ${id}`)).toMatch(
+        /incohérente/,
+      );
+    });
+
+    it("refuse que l'élève soit son propre tuteur ou qu'une demande naisse validée", async () => {
+      const id = await freshUser();
+      expect(
+        await pgError(
+          auth`insert into guardian_consents (user_id, guardian_email, token_hash, expires_at)
+               values (${id}, ${`${id.toUpperCase()}@EXAMPLE.TEST`}, 'tok', now() + interval '1 day')`,
+        ),
+      ).toMatch(/row-level security/);
+      expect(
+        await pgError(
+          auth`insert into guardian_consents
+                 (user_id, guardian_email, token_hash, expires_at, granted_at, evidence_hash)
+               values (${id}, 'tuteur@example.test', 'tok2', now() + interval '1 day', now(), 'h')`,
+        ),
+      ).toMatch(/row-level security/);
+    });
+
+    it("ne valide pas une demande expirée et ne réécrit pas une preuve", async () => {
+      const id = await freshUser();
+      const expired = await pendingConsent(id);
+      await expire(expired);
+      expect(await pgError(grant(expired))).toMatch(/expirée/);
+      // Ressusciter le jeton en repoussant l'échéance : refusé.
+      expect(
+        await pgError(
+          auth`update guardian_consents set expires_at = now() + interval '1 day'
+               where id = ${expired}`,
+        ),
+      ).toMatch(/prolongée/);
+      await auth`update guardian_consents set token_hash = null where id = ${expired}`;
+
+      const ok = await pendingConsent(id);
+      await grant(ok);
+      expect(
+        await pgError(auth`update guardian_consents set evidence_hash = 'x' where id = ${ok}`),
+      ).toMatch(/preuve non modifiable/);
+      await auth`update guardian_consents set revoked_at = now() where id = ${ok}`;
+      expect(
+        await pgError(auth`update guardian_consents set revoked_at = null where id = ${ok}`),
+      ).toMatch(/retiré/);
+    });
+
+    it("refuse une demande pour un élève supprimé, antidatée ou trop longue", async () => {
+      const gone = await freshUser();
+      await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, gone));
+      expect(await pgError(pendingConsent(gone))).toMatch(/row-level security/);
+
+      const id = await freshUser();
+      expect(
+        await pgError(
+          auth`insert into guardian_consents (user_id, guardian_email, token_hash, expires_at, requested_at)
+               values (${id}, 't1@example.test', ${randomUUID()}, now() + interval '1 day',
+                       now() - interval '2 days')`,
+        ),
+      ).toMatch(/row-level security/);
+      expect(
+        await pgError(
+          auth`insert into guardian_consents (user_id, guardian_email, token_hash, expires_at)
+               values (${id}, 't2@example.test', ${randomUUID()}, now() + interval '30 days')`,
+        ),
+      ).toMatch(/row-level security/);
+    });
+
+    it("n'autorise qu'une demande en attente par élève et un jeton immuable", async () => {
+      const id = await freshUser();
+      const first = await pendingConsent(id);
+      expect(await pgError(pendingConsent(id))).toMatch(/guardian_consents_one_pending_per_user/);
+      expect(
+        await pgError(auth`update guardian_consents set token_hash = 'autre' where id = ${first}`),
+      ).toMatch(/jeton non modifiable/);
+    });
+
+    it("interdit le dépôt de document tant que l'âge n'est pas déclaré", async () => {
+      const id = await freshUser();
+      expect(await pgError(insertDocumentAs(id))).toMatch(/row-level security/);
+    });
+
+    it("interdit le dépôt à un moins de 15 ans sans consentement, l'autorise après, le retire au retrait", async () => {
+      const id = await freshUser();
+      await auth`update users set birth_year = 2014, birth_month = 3, age_band = 'u15'
+                 where id = ${id}`;
+      expect(await pgError(insertDocumentAs(id))).toMatch(/row-level security/);
+
+      const consent = await pendingConsent(id);
+      expect(await pgError(insertDocumentAs(id))).toMatch(/row-level security/);
+      await grant(consent);
+      expect(await pgError(insertDocumentAs(id))).toBeNull();
+
+      await auth`update guardian_consents set revoked_at = now() where id = ${consent}`;
+      expect(await pgError(insertDocumentAs(id))).toMatch(/row-level security/);
+    });
+
+    it("n'expose pas l'accès complet d'un autre élève", async () => {
+      const [mine] = await withUser(db, bob, (tx) =>
+        tx.execute<{ ok: boolean }>(sql`select studia_current_user_has_full_access() as ok`),
+      );
+      expect(mine?.ok).toBe(true);
+      // Sans paramètre : impossible d'interroger le statut d'un tiers.
+      expect(
+        await pgError(
+          withUser(db, bob, (tx) =>
+            tx.execute(sql`select studia_current_user_has_full_access(${alice}::uuid)`),
+          ),
+        ),
+      ).toMatch(/does not exist/);
     });
   });
 

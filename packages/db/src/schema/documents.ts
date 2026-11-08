@@ -86,7 +86,10 @@ export const documents = pgTable(
       for: "insert",
       withCheck: sql`${t.ownerId} = ${currentUserId}
         and ${t.storageKey} is null and ${t.status} = 'uploaded' and ${t.error} is null
-        and ${t.retentionUntil} is null and ${t.deletedAt} is null`,
+        and ${t.retentionUntil} is null and ${t.deletedAt} is null
+        and (select studia_current_user_has_full_access())`,
+      // Mode restreint (STU-012, ADR-0005) : pas de dépôt sans âge déclaré, ni pour un
+      // moins de 15 ans sans consentement parental actif. Fonction créée par la migration 0006.
     }),
     pgPolicy("documents_owner_update", {
       to: appRole,
