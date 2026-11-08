@@ -8,7 +8,8 @@ import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import pkg from "../package.json" with { type: "json" };
 import type { AuthService } from "./modules/identity/auth.ts";
-import { identityRoutes } from "./modules/identity/routes.ts";
+import type { ConsentService } from "./modules/identity/consent.ts";
+import { guardianRoutes, meRoutes } from "./modules/identity/routes.ts";
 
 export const API_VERSION = pkg.version;
 
@@ -17,6 +18,8 @@ export interface AppDeps {
   auth: AuthService;
   /** Connexion studia_api (API_DATABASE_URL). */
   apiDb: Db;
+  /** Déclaration d'âge et consentement parental (connexion studia_auth). */
+  consent: ConsentService;
   /** Adresse IP de la socket cliente (absente dans les tests sans serveur). */
   clientIp?: (c: Context) => string | undefined;
 }
@@ -58,7 +61,9 @@ export function createApp(deps: AppDeps) {
 
   // Routes métier : en plus du CORS, refus des requêtes mutantes d'une autre origine.
   app.use("/v1/*", csrf({ origin: deps.webOrigin }));
-  app.route("/v1", identityRoutes(deps));
+  app.route("/v1/me", meRoutes(deps));
+  app.use("/v1/guardian-consents/*", smallBody);
+  app.route("/v1/guardian-consents", guardianRoutes(deps));
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((err, c) => {

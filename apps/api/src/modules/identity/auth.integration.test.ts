@@ -5,7 +5,10 @@ import { MeResponse } from "@studia/schemas";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../app.ts";
 import { CLIENT_IP_HEADER, createAuthService } from "./auth.ts";
-import type { MagicLinkMessage } from "./mailer.ts";
+import { createConsentService } from "./consent.ts";
+import { createConsoleMailer, type MagicLinkMessage } from "./mailer.ts";
+
+const silentMailer = createConsoleMailer(() => {});
 
 try {
   process.loadEnvFile(new URL("../../../../../.env", import.meta.url));
@@ -39,9 +42,14 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
         auth: { baseUrl: API, secret: "s".repeat(40), google: null, trustedProxies: [] },
       },
       authDb: authPool.db,
-      mailer: { sendMagicLink: async (m) => void sent.push(m) },
+      mailer: { ...silentMailer, sendMagicLink: async (m) => void sent.push(m) },
     });
-    app = createApp({ webOrigin: WEB, auth, apiDb: apiPool.db, clientIp: () => ip });
+    const consent = createConsentService({
+      authDb: authPool.db,
+      mailer: silentMailer,
+      webOrigin: WEB,
+    });
+    app = createApp({ webOrigin: WEB, auth, apiDb: apiPool.db, consent, clientIp: () => ip });
   }, 60_000);
 
   afterAll(async () => {
@@ -96,7 +104,8 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
       role: "student",
       ageBand: null,
       locale: "fr",
-      onboardingRequired: true,
+      access: "onboarding",
+      guardianConsent: "not_required",
     });
   });
 
@@ -177,7 +186,7 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
         },
       },
       authDb: pools[1]?.db as ReturnType<typeof createDb>["db"],
-      mailer: { sendMagicLink: async () => {} },
+      mailer: silentMailer,
     });
     const direct = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
     const statuses: number[] = [];

@@ -42,6 +42,8 @@ export const users = pgTable(
     displayName: text(),
     image: text(),
     birthYear: smallint(),
+    /** 1 à 12. Le jour n'est pas collecté (minimisation) : âge calculé au plus jeune. */
+    birthMonth: smallint(),
     ageBand: ageBand(),
     role: userRole().notNull().default("student"),
     locale: text().notNull().default("fr"),
@@ -54,6 +56,10 @@ export const users = pgTable(
       .on(sql`lower(${t.email})`)
       .where(sql`${t.deletedAt} is null`),
     check("users_birth_year_range", sql`${t.birthYear} between 1900 and 2100`),
+    check(
+      "users_birth_month_range",
+      sql`${t.birthMonth} is null or (${t.birthMonth} between 1 and 12 and ${t.birthYear} is not null)`,
+    ),
     pgPolicy("users_self_select", {
       to: appRole,
       for: "select",
@@ -77,7 +83,8 @@ export const users = pgTable(
     pgPolicy("users_auth_insert", {
       to: authRole,
       for: "insert",
-      withCheck: sql`${t.role} = 'student' and ${t.ageBand} is null and ${t.birthYear} is null and ${t.deletedAt} is null`,
+      withCheck: sql`${t.role} = 'student' and ${t.ageBand} is null and ${t.birthYear} is null
+        and ${t.birthMonth} is null and ${t.deletedAt} is null`,
     }),
     // Colonnes modifiables limitées par GRANT (migration 0005).
     pgPolicy("users_auth_update", {
@@ -91,7 +98,8 @@ export const users = pgTable(
 
 /**
  * Consentement parental (RGPD art. 8, < 15 ans en France).
- * Écrit uniquement par le service de double opt-in ; l'élève ne fait que lire son statut.
+ * Écrit uniquement par le service de double opt-in (studia_auth, ADR-0005) ; l'élève ne fait
+ * que lire son statut.
  */
 export const guardianConsents = pgTable(
   "guardian_consents",
@@ -103,6 +111,12 @@ export const guardianConsents = pgTable(
     guardianEmail: text().notNull(),
     method: guardianConsentMethod().notNull().default("email_double_opt_in"),
     requestedAt: timestamp(tz).notNull().defaultNow(),
+    /**
+     * SHA-256 du jeton envoyé au tuteur. Effacé quand une nouvelle demande remplace celle-ci ;
+     * conservé après confirmation jusqu'à `expires_at` (une seconde confirmation est sans effet).
+     */
+    tokenHash: text().unique(),
+    expiresAt: timestamp(tz),
     grantedAt: timestamp(tz),
     revokedAt: timestamp(tz),
     /** Empreinte de la preuve (horodatage + jeton de double opt-in), pas la preuve elle-même. */
@@ -110,10 +124,44 @@ export const guardianConsents = pgTable(
   },
   (t) => [
     index("guardian_consents_user_idx").on(t.userId),
+    // Une seule demande en attente par élève, même avec des requêtes simultanées.
+    uniqueIndex("guardian_consents_one_pending_per_user")
+      .on(t.userId)
+      .where(sql`${t.grantedAt} is null and ${t.revokedAt} is null and ${t.tokenHash} is not null`),
+    // Plafond par destinataire (anti-harcèlement d'une adresse tierce).
+    index("guardian_consents_guardian_requested_idx").on(
+      sql`lower(${t.guardianEmail})`,
+      t.requestedAt,
+    ),
     pgPolicy("guardian_consents_owner_select", {
       to: appRole,
       for: "select",
       using: sql`${t.userId} = ${currentUserId}`,
+    }),
+    // Service de consentement (studia_auth). Une demande naît en attente, et le tuteur ne peut
+    // pas être l'élève lui-même (même email). Colonnes modifiables limitées par GRANT (0008).
+    pgPolicy("guardian_consents_auth_select", {
+      to: authRole,
+      for: "select",
+      using: sql`true`,
+    }),
+    pgPolicy("guardian_consents_auth_insert", {
+      to: authRole,
+      for: "insert",
+      // Échec fermé : l'élève doit être visible (actif) ET avoir un autre email que le tuteur.
+      // requested_at imposé à now() (le plafond de demandes s'appuie dessus), validité ≤ 7 jours.
+      withCheck: sql`${t.grantedAt} is null and ${t.revokedAt} is null and ${t.evidenceHash} is null
+        and ${t.tokenHash} is not null
+        and ${t.requestedAt} = now()
+        and ${t.expiresAt} > now() and ${t.expiresAt} <= now() + interval '7 days'
+        and exists (select 1 from users u where u.id = ${t.userId}
+                    and lower(u.email) <> lower(${t.guardianEmail}))`,
+    }),
+    pgPolicy("guardian_consents_auth_update", {
+      to: authRole,
+      for: "update",
+      using: sql`true`,
+      withCheck: sql`true`,
     }),
   ],
 );

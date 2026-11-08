@@ -16,10 +16,44 @@ export const MeResponse = z.object({
   locale: z.string().min(2),
   role: z.enum(["student", "teacher", "admin"]),
   ageBand: z.enum(["u15", "15_17", "adult"]).nullable(),
-  /** Vrai tant que la tranche d'âge n'est pas déclarée (inscription, STU-012). */
-  onboardingRequired: z.boolean(),
+  /**
+   * Niveau d'accès (STU-012, ADR-0005) :
+   * - `onboarding` : âge non déclaré, rien d'autre n'est possible ;
+   * - `restricted` : moins de 15 ans sans consentement parental (pas de dépôt, pas d'historique) ;
+   * - `full` : accès complet.
+   */
+  access: z.enum(["onboarding", "restricted", "full"]),
+  /** Consentement parental : requis seulement pour les moins de 15 ans. */
+  guardianConsent: z.enum(["not_required", "missing", "pending", "granted"]),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
+
+/** POST /v1/me/age : déclaration d'âge (mois + année, jour non collecté). */
+export const DeclareAgeRequest = z.object({
+  birthYear: z.number().int().min(1900).max(2100),
+  birthMonth: z.number().int().min(1).max(12),
+});
+export type DeclareAgeRequest = z.infer<typeof DeclareAgeRequest>;
+
+/** POST /v1/me/guardian-consent : demande de consentement envoyée au tuteur. */
+export const GuardianConsentRequest = z.object({
+  guardianEmail: z.email().max(254),
+});
+export type GuardianConsentRequest = z.infer<typeof GuardianConsentRequest>;
+
+/** Jeton reçu par le tuteur (dans le fragment de l'URL, transmis dans le corps). */
+export const GuardianTokenRequest = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+export type GuardianTokenRequest = z.infer<typeof GuardianTokenRequest>;
+
+/** Réponse des routes publiques du tuteur : le strict nécessaire pour un consentement éclairé. */
+export const GuardianConsentStatus = z.object({
+  status: z.enum(["pending", "granted"]),
+  /** Email de l'élève masqué (« a***@exemple.fr ») pour que le tuteur reconnaisse son enfant. */
+  studentEmail: z.string(),
+});
+export type GuardianConsentStatus = z.infer<typeof GuardianConsentStatus>;
 
 /** Corps d'erreur de l'API : un code stable, traduit côté front (pas de texte en dur). */
 export const ApiError = z.object({ error: z.string().min(1) });

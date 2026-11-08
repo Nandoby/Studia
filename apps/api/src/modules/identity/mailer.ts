@@ -5,9 +5,19 @@ export interface MagicLinkMessage {
   url: string;
 }
 
+export interface GuardianConsentMessage {
+  to: string;
+  /** Page du front ; le jeton est dans le fragment (jamais envoyé ni journalisé par un serveur). */
+  url: string;
+  /** Email de l'élève, pour que le tuteur sache qui demande. */
+  studentEmail: string;
+  expiresAt: Date;
+}
+
 /** Envoi des emails transactionnels du module identity. */
 export interface Mailer {
   sendMagicLink(message: MagicLinkMessage): Promise<void>;
+  sendGuardianConsentRequest(message: GuardianConsentMessage): Promise<void>;
 }
 
 /** Développement uniquement : affiche le lien dans la console au lieu de l'envoyer. */
@@ -15,6 +25,9 @@ export function createConsoleMailer(log: (line: string) => void = console.info):
   return {
     async sendMagicLink({ to, url }) {
       log(`[dev] Lien de connexion pour ${to} : ${url}`);
+    },
+    async sendGuardianConsentRequest({ to, url, studentEmail }) {
+      log(`[dev] Demande de consentement parental pour ${studentEmail}, envoyée à ${to} : ${url}`);
     },
   };
 }

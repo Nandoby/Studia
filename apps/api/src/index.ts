@@ -4,6 +4,7 @@ import { createDb } from "@studia/db";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { createAuthService } from "./modules/identity/auth.ts";
+import { createConsentService } from "./modules/identity/consent.ts";
 import { createMailer } from "./modules/identity/mailer.ts";
 import { createShutdown } from "./shutdown.ts";
 
@@ -14,12 +15,19 @@ const config = loadConfig();
 const apiPool = createDb(config.database.apiUrl);
 const authPool = createDb(config.database.authUrl, { max: 5 });
 
-const auth = createAuthService({ config, authDb: authPool.db, mailer: createMailer(config) });
+const mailer = createMailer(config);
+const auth = createAuthService({ config, authDb: authPool.db, mailer });
+const consent = createConsentService({
+  authDb: authPool.db,
+  mailer,
+  webOrigin: config.webOrigin,
+});
 
 const app = createApp({
   webOrigin: config.webOrigin,
   auth,
   apiDb: apiPool.db,
+  consent,
   clientIp: (c) => getConnInfo(c).remote.address,
 });
 
