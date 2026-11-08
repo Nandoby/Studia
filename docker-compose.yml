@@ -1,0 +1,33 @@
+# Services locaux de développement. Identifiants réservés au poste de dev.
+# Ports décalés (54320, 63790) pour ne pas entrer en conflit avec un Postgres/Redis déjà installé.
+name: studia
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: studia
+      POSTGRES_PASSWORD: studia
+      POSTGRES_DB: studia
+    ports:
+      - "127.0.0.1:54320:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studia -d studia"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  valkey:
+    image: valkey/valkey:8
+    ports:
+      - "127.0.0.1:63790:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

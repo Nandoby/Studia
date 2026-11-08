@@ -19,6 +19,21 @@ jobs:
     timeout-minutes: 15
     env:
       TURBO_TELEMETRY_DISABLED: "1"
+      DATABASE_URL: postgres://studia:studia@localhost:5432/studia
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: studia
+          POSTGRES_PASSWORD: studia
+          POSTGRES_DB: studia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U studia -d studia"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v4
 

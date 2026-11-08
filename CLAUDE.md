@@ -70,6 +70,22 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via
   `Last-Event-ID`.
 
+### Base de données (`packages/db`, Drizzle)
+
+- **Toute requête faite au nom d'un élève passe par `withUser(db, userId, fn)`** :
+  transaction en `SET LOCAL ROLE studia_app` + `app.user_id`, soumise à la RLS.
+  Le rôle propriétaire (sans `withUser`) est réservé aux services serveur : identity,
+  billing (ledger, Stripe), ingestion (pages, chunks), création des générations, purge RGPD.
+- Droits de `studia_app` dans `drizzle/0002_grants_triggers.sql`, **refus par défaut** :
+  une nouvelle table sans GRANT donne « permission denied ». Ajouter GRANT + policies +
+  tests RLS dans la même PR.
+- Ne jamais exécuter de SQL brut construit à partir d'une saisie (`sql.raw`, `unsafe`) :
+  `set_config`/`RESET ROLE` permettraient de sortir de l'isolation.
+- `credit_ledger` et `consents` sont append-only (triggers) ; écritures du ledger avec une
+  `idempotency_key` unique (`reserve:<generation_id>`, `stripe:<event_id>`…).
+- Schéma modifié → `pnpm db:generate`, relire le SQL généré, `pnpm db:migrate`,
+  `pnpm --filter @studia/db test` (base temporaire créée et supprimée par le test).
+
 ## Commandes
 
 Prérequis : Node 24 (`.nvmrc`), pnpm 12, Python ≥ 3.12 pour `apps/worker-py`.
@@ -84,10 +100,14 @@ pnpm format:check        # Prettier
 pnpm build               # web (Nuxt) + api et worker (tsdown → dist/index.mjs)
 pnpm --filter @studia/api deploy --prod <dossier>   # artefact de prod (ADR-0003)
 cd apps/worker-py && python -m pytest
+
+cp .env.example .env     # une fois
+pnpm db:up               # Postgres 16 + pgvector (127.0.0.1:54320) et Valkey (63790)
+pnpm db:migrate          # applique packages/db/drizzle
+pnpm db:generate         # nouvelle migration après modification du schéma
 ```
 
-À venir : `pnpm test:e2e` (Playwright, STU-037), `pnpm db:generate && pnpm db:migrate`
-(Drizzle, STU-009).
+À venir : `pnpm test:e2e` (Playwright, STU-037).
 
 Points d'attention :
 
