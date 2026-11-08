@@ -73,4 +73,5 @@ d'indice, pas de modèle.
 ## Suites
 
 - ADR-0002 : hébergeur UE et résidence des données (STU-007).
-- ADR-0003 : fournisseur STT (après STU-015).
+- ADR-0003 : build de production de l'API et du worker (STU-050).
+- ADR-0004 : fournisseur STT (après STU-015).

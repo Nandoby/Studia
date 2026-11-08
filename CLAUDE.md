@@ -81,7 +81,8 @@ pnpm typecheck           # tsc / nuxt typecheck sur tous les packages
 pnpm test                # Vitest sur tous les packages
 pnpm lint                # ESLint (racine)
 pnpm format:check        # Prettier
-pnpm --filter @studia/web build
+pnpm build               # web (Nuxt) + api et worker (tsdown → dist/index.mjs)
+pnpm --filter @studia/api deploy --prod <dossier>   # artefact de prod (ADR-0003)
 cd apps/worker-py && python -m pytest
 ```
 
@@ -91,7 +92,8 @@ cd apps/worker-py && python -m pytest
 Points d'attention :
 
 - Packages internes consommés en source TS (`exports` → `./src/index.ts`), imports avec
-  extension `.ts` (`allowImportingTsExtensions`).
+  extension `.ts` (`allowImportingTsExtensions`). En prod, l'API et le worker sont bundlés
+  par tsdown avec `@studia/*` inclus ; `tsx` ne sert qu'en `dev` (ADR-0003).
 - **TypeScript épinglé en `~6.0`** : TS 7 (natif) casse `vue-tsc` et `typescript-eslint`.
   Ne pas monter tant que ces deux outils ne le supportent pas.
 - pnpm 12 bloque les scripts d'installation : les autoriser un par un dans
