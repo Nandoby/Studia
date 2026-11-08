@@ -74,8 +74,12 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
 
 - **Toute requête faite au nom d'un élève passe par `withUser(db, userId, fn)`** :
   transaction en `SET LOCAL ROLE studia_app` + `app.user_id`, soumise à la RLS.
-  Le rôle propriétaire (sans `withUser`) est réservé aux services serveur : identity,
-  billing (ledger, Stripe), ingestion (pages, chunks), création des générations, purge RGPD.
+  Le rôle propriétaire (sans `withUser`) est réservé aux services serveur : billing
+  (ledger, Stripe), ingestion (pages, chunks), création des générations, purge RGPD.
+- **Rôles de connexion (ADR-0004)** : l'API se connecte en `studia_api` (`API_DATABASE_URL`,
+  aucun droit hors `withUser`), Better Auth en `studia_auth` (`AUTH_DATABASE_URL`, tables
+  d'auth + création encadrée des comptes). Jamais le propriétaire dans l'API. L'API importe
+  `eq`, `sql`… depuis `@studia/db`, pas depuis `drizzle-orm`.
 - Droits de `studia_app` dans `drizzle/0002_grants_triggers.sql`, **refus par défaut** :
   une nouvelle table sans GRANT donne « permission denied ». Ajouter GRANT + policies +
   tests RLS dans la même PR.
@@ -104,6 +108,7 @@ cd apps/worker-py && python -m pytest
 cp .env.example .env     # une fois
 pnpm db:up               # Postgres 16 + pgvector (127.0.0.1:54320) et Valkey (63790)
 pnpm db:migrate          # applique packages/db/drizzle
+pnpm db:dev-roles        # active LOGIN pour studia_api / studia_auth (dev uniquement)
 pnpm db:generate         # nouvelle migration après modification du schéma
 ```
 

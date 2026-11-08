@@ -9,5 +9,11 @@ import { pgRole } from "drizzle-orm/pg-core";
  */
 export const appRole = pgRole("studia_app").existing();
 
+/**
+ * Rôle de connexion du module identity (Better Auth). Créé par la migration 0003.
+ * Accès limité aux tables d'authentification et à la création encadrée des comptes.
+ */
+export const authRole = pgRole("studia_auth").existing();
+
 /** Identifiant de l'utilisateur courant, ou NULL hors contexte `withUser()`. */
 export const currentUserId = sql`nullif(current_setting('app.user_id', true), '')::uuid`;
