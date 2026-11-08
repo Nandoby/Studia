@@ -1,14 +1,78 @@
-import { Hono } from "hono";
+import type { Db } from "@studia/db";
 import { HealthResponse } from "@studia/schemas";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
+import { csrf } from "hono/csrf";
+import { HTTPException } from "hono/http-exception";
+import { secureHeaders } from "hono/secure-headers";
+import pkg from "../package.json" with { type: "json" };
+import type { AuthService } from "./modules/identity/auth.ts";
+import { identityRoutes } from "./modules/identity/routes.ts";
 
-export const API_VERSION = "0.0.0";
+export const API_VERSION = pkg.version;
 
-export function createApp() {
+export interface AppDeps {
+  webOrigin: string;
+  auth: AuthService;
+  /** Connexion studia_api (API_DATABASE_URL). */
+  apiDb: Db;
+  /** Adresse IP de la socket cliente (absente dans les tests sans serveur). */
+  clientIp?: (c: Context) => string | undefined;
+}
+
+export function createApp(deps: AppDeps) {
   const app = new Hono();
+
+  // API JSON : aucune ressource à charger, aucun affichage en iframe.
+  app.use(
+    secureHeaders({
+      contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      xFrameOptions: "DENY",
+    }),
+  );
+  app.use(
+    cors({
+      origin: deps.webOrigin,
+      credentials: true,
+      allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+      allowHeaders: ["Content-Type"],
+      maxAge: 600,
+    }),
+  );
 
   app.get("/health", (c) => {
     const body = HealthResponse.parse({ status: "ok", service: "api", version: API_VERSION });
     return c.json(body);
+  });
+
+  // Les routes d'auth n'ont que de petits corps JSON.
+  const smallBody = bodyLimit({
+    maxSize: 16 * 1024,
+    onError: (c) => c.json({ error: "payload_too_large" }, 413),
+  });
+
+  app.on(["GET", "POST"], "/api/auth/*", smallBody, (c) =>
+    deps.auth.handler(c.req.raw, deps.clientIp?.(c)),
+  );
+
+  // Routes métier : en plus du CORS, refus des requêtes mutantes d'une autre origine.
+  app.use("/v1/*", csrf({ origin: deps.webOrigin }));
+  app.route("/v1", identityRoutes(deps));
+
+  app.notFound((c) => c.json({ error: "not_found" }, 404));
+  app.onError((err, c) => {
+    // Refus volontaires des middlewares (CSRF 403…) : on garde leur statut.
+    if (err instanceof HTTPException && err.status < 500) {
+      const code = err.status === 403 ? "forbidden" : "bad_request";
+      return c.json({ error: code }, err.status);
+    }
+    // Pas l'erreur brute : une erreur Drizzle contient la requête et ses paramètres
+    // (identifiants, emails). Le suivi détaillé passera par Sentry (filtrage des données).
+    console.error(
+      JSON.stringify({ level: "error", method: c.req.method, path: c.req.path, name: err.name }),
+    );
+    return c.json({ error: "internal" }, 500);
   });
 
   return app;

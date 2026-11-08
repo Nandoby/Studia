@@ -13,13 +13,3 @@ export async function runMigrations(url: string): Promise<void> {
     await client.end();
   }
 }
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error("DATABASE_URL manquant (voir .env.example).");
-    process.exit(1);
-  }
-  await runMigrations(url);
-  console.log("Migrations appliquées.");
-}

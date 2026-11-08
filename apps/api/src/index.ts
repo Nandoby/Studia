@@ -1,9 +1,33 @@
 import { serve } from "@hono/node-server";
-import { loadConfig } from "./config.ts";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { createDb } from "@studia/db";
 import { createApp } from "./app.ts";
+import { loadConfig } from "./config.ts";
+import { createAuthService } from "./modules/identity/auth.ts";
+import { createMailer } from "./modules/identity/mailer.ts";
+import { createShutdown } from "./shutdown.ts";
 
-const { port } = loadConfig();
+const config = loadConfig();
 
-serve({ fetch: createApp().fetch, port }, (info) => {
+// ADR-0004 : deux connexions non propriétaires. studia_api passe par withUser() (RLS),
+// studia_auth ne voit que les tables d'authentification.
+const apiPool = createDb(config.database.apiUrl);
+const authPool = createDb(config.database.authUrl, { max: 5 });
+
+const auth = createAuthService({ config, authDb: authPool.db, mailer: createMailer(config) });
+
+const app = createApp({
+  webOrigin: config.webOrigin,
+  auth,
+  apiDb: apiPool.db,
+  clientIp: (c) => getConnInfo(c).remote.address,
+});
+
+const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`API Studia prête sur http://localhost:${info.port}`);
 });
+
+const shutdown = createShutdown({ server, resources: [apiPool.close, authPool.close] });
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => void shutdown(signal));
+}

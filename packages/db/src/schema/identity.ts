@@ -12,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { appRole, currentUserId } from "./rls.ts";
+import { appRole, authRole, currentUserId } from "./rls.ts";
 
 const tz = { withTimezone: true } as const;
 
@@ -28,18 +28,25 @@ export const guardianConsentMethod = pgEnum("guardian_consent_method", ["email_d
 /**
  * Création, rôle, tranche d'âge, email et suppression : service identity (rôle privilégié).
  * L'élève ne peut modifier que `display_name` et `locale` (GRANT par colonnes, migration 0002).
+ *
+ * Table « user » de Better Auth (ADR-0004) : `name` → `display_name`, plus `email_verified`,
+ * `image`, `updated_at`. Un compte créé par l'authentification n'a pas encore de tranche
+ * d'âge (`age_band` NULL) : elle est déclarée à l'inscription (STU-012), avant tout usage.
  */
 export const users = pgTable(
   "users",
   {
     id: uuid().primaryKey().defaultRandom(),
     email: text().notNull(),
+    emailVerified: boolean().notNull().default(false),
     displayName: text(),
+    image: text(),
     birthYear: smallint(),
-    ageBand: ageBand().notNull(),
+    ageBand: ageBand(),
     role: userRole().notNull().default("student"),
     locale: text().notNull().default("fr"),
     createdAt: timestamp(tz).notNull().defaultNow(),
+    updatedAt: timestamp(tz).notNull().defaultNow(),
     deletedAt: timestamp(tz),
   },
   (t) => [
@@ -57,6 +64,27 @@ export const users = pgTable(
       for: "update",
       using: sql`${t.id} = ${currentUserId} and ${t.deletedAt} is null`,
       withCheck: sql`${t.id} = ${currentUserId}`,
+    }),
+    // Module identity (studia_auth). Un compte supprimé logiquement est invisible : il ne
+    // peut plus se connecter, et une nouvelle inscription avec le même email reste possible.
+    pgPolicy("users_auth_select", {
+      to: authRole,
+      for: "select",
+      using: sql`${t.deletedAt} is null`,
+    }),
+    // Création par l'authentification : jamais de rôle élevé ni de données d'âge
+    // (Drizzle insère toutes les colonnes, d'où un WITH CHECK plutôt qu'un GRANT par colonnes).
+    pgPolicy("users_auth_insert", {
+      to: authRole,
+      for: "insert",
+      withCheck: sql`${t.role} = 'student' and ${t.ageBand} is null and ${t.birthYear} is null and ${t.deletedAt} is null`,
+    }),
+    // Colonnes modifiables limitées par GRANT (migration 0005).
+    pgPolicy("users_auth_update", {
+      to: authRole,
+      for: "update",
+      using: sql`${t.deletedAt} is null`,
+      withCheck: sql`${t.deletedAt} is null`,
     }),
   ],
 );

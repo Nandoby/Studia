@@ -16,7 +16,8 @@
     "format:check": "prettier --check .",
     "db:up": "docker compose up -d --wait",
     "db:generate": "pnpm --filter @studia/db db:generate",
-    "db:migrate": "pnpm --filter @studia/db db:migrate"
+    "db:migrate": "pnpm --filter @studia/db db:migrate",
+    "db:dev-roles": "pnpm --filter @studia/db db:dev-roles"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

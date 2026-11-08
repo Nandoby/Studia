@@ -12,8 +12,12 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.6",
+    "@studia/db": "workspace:*",
     "@studia/schemas": "workspace:*",
+    "better-auth": "1.7.18",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.13.17",
+    "postgres": "^4.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

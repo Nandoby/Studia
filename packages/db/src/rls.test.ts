@@ -3,8 +3,10 @@ import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, withUser, type Db } from "./client.ts";
-import { runMigrations } from "./migrate.ts";
+import { enableLoginRoles } from "./roles.ts";
+import { createTestDatabase, type TestDatabase } from "./testing.ts";
 import {
+  accounts,
   chunks,
   consents,
   creditLedger,
@@ -42,10 +44,9 @@ function first<T>(rows: T[]): T {
 }
 
 describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
-  const dbName = `studia_test_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const alice = randomUUID();
   const bob = randomUUID();
-  let admin: postgres.Sql;
+  let testDb: TestDatabase;
   let db: Db;
   let close: () => Promise<void>;
   let aliceDoc: string;
@@ -59,12 +60,8 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
   }
 
   beforeAll(async () => {
-    admin = postgres(baseUrl as string, { max: 1, onnotice: () => {} });
-    await admin.unsafe(`create database ${dbName}`);
-    const url = new URL(baseUrl as string);
-    url.pathname = `/${dbName}`;
-    await runMigrations(url.toString());
-    ({ db, close } = createDb(url.toString(), { max: 2 }));
+    testDb = await createTestDatabase(baseUrl as string);
+    ({ db, close } = createDb(testDb.ownerUrl, { max: 2 }));
 
     // Données de test insérées avec le rôle propriétaire (hors RLS), comme le feraient
     // les services identity, ingestion et billing.
@@ -102,8 +99,7 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
 
   afterAll(async () => {
     await close?.();
-    await admin?.unsafe(`drop database if exists ${dbName} with (force)`);
-    await admin?.end();
+    await testDb?.drop();
   });
 
   describe("isolation entre élèves", () => {
@@ -403,6 +399,125 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
       const left = await db.select().from(creditLedger).where(eq(creditLedger.userId, userId));
       expect(left).toHaveLength(0);
     });
+  });
+
+  describe("rôle de connexion de l'API (studia_api, STU-053)", () => {
+    let api: postgres.Sql;
+    let apiDb: ReturnType<typeof createDb>;
+
+    beforeAll(() => {
+      api = postgres(testDb.urlAs("studia_api"), { max: 1, onnotice: () => {} });
+      apiDb = createDb(testDb.urlAs("studia_api"), { max: 1 });
+    });
+    afterAll(async () => {
+      await api?.end();
+      await apiDb?.close();
+    });
+
+    it("n'a aucun droit hors withUser()", async () => {
+      expect(await pgError(api`select id from documents`)).toMatch(/permission denied/);
+      expect(await pgError(api`select id from users`)).toMatch(/permission denied/);
+    });
+
+    it("lit les données de l'élève via withUser()", async () => {
+      const rows = await withUser(apiDb.db, alice, (tx) =>
+        tx.select({ id: documents.id }).from(documents),
+      );
+      expect(rows.map((r) => r.id)).toEqual([aliceDoc]);
+    });
+
+    it("ne retrouve aucun privilège après un RESET ROLE injecté", async () => {
+      const err = await pgError(
+        api.begin(async (tx) => {
+          await tx`select set_config('app.user_id', ${alice}, true)`;
+          await tx`set local role studia_app`;
+          await tx`reset role`;
+          return tx`select id from documents`;
+        }),
+      );
+      expect(err).toMatch(/permission denied/);
+    });
+
+    it("ne peut pas endosser le rôle propriétaire ni le rôle d'auth", async () => {
+      expect(await pgError(api`set role studia_auth`)).toMatch(/permission denied/);
+      expect(await pgError(api`set role studia`)).toMatch(/permission denied/);
+    });
+
+    it("n'a pas accès aux tables d'authentification, même via withUser()", async () => {
+      const err = await pgError(withUser(apiDb.db, alice, (tx) => tx.select().from(accounts)));
+      expect(err).toMatch(/permission denied/);
+    });
+  });
+
+  describe("rôle de connexion du module identity (studia_auth)", () => {
+    let auth: postgres.Sql;
+
+    beforeAll(() => {
+      auth = postgres(testDb.urlAs("studia_auth"), { max: 1, onnotice: () => {} });
+    });
+    afterAll(async () => {
+      await auth?.end();
+    });
+
+    it("crée un compte élève sans tranche d'âge", async () => {
+      const id = randomUUID();
+      await auth`insert into users (id, email) values (${id}, ${`${id}@example.test`})`;
+      const [row] = await auth<{ role: string; age_band: string | null }[]>`
+        select role, age_band from users where id = ${id}`;
+      expect(row).toEqual({ role: "student", age_band: null });
+    });
+
+    it("refuse de créer un compte enseignant/admin ou avec une tranche d'âge", async () => {
+      const id = randomUUID();
+      expect(
+        await pgError(
+          auth`insert into users (id, email, role) values (${id}, ${`${id}@x.test`}, 'admin')`,
+        ),
+      ).toMatch(/row-level security/);
+      expect(
+        await pgError(
+          auth`insert into users (id, email, age_band) values (${id}, ${`${id}@x.test`}, 'adult')`,
+        ),
+      ).toMatch(/row-level security/);
+    });
+
+    it("ne modifie ni le rôle, ni l'âge, ni l'email, et ne supprime pas de compte", async () => {
+      expect(await pgError(auth`update users set role = 'admin' where id = ${bob}`)).toMatch(
+        /permission denied/,
+      );
+      expect(await pgError(auth`update users set age_band = 'adult' where id = ${alice}`)).toMatch(
+        /permission denied/,
+      );
+      expect(await pgError(auth`update users set email = 'x@x.test' where id = ${bob}`)).toMatch(
+        /permission denied/,
+      );
+      expect(await pgError(auth`delete from users where id = ${bob}`)).toMatch(/permission denied/);
+    });
+
+    it("met à jour les champs d'identité fournis par le fournisseur", async () => {
+      await auth`update users set display_name = 'Bob', email_verified = true where id = ${bob}`;
+      const [row] = await auth<{ display_name: string }[]>`
+        select display_name from users where id = ${bob}`;
+      expect(row?.display_name).toBe("Bob");
+    });
+
+    it("ne voit pas les comptes supprimés logiquement", async () => {
+      const id = await newUser();
+      await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, id));
+      expect(await auth`select id from users where id = ${id}`).toHaveLength(0);
+    });
+
+    it("n'a aucun accès aux données d'étude ni au ledger", async () => {
+      expect(await pgError(auth`select id from documents`)).toMatch(/permission denied/);
+      expect(await pgError(auth`select id from credit_ledger`)).toMatch(/permission denied/);
+      expect(await pgError(auth`set role studia_app`)).toMatch(/permission denied/);
+    });
+  });
+
+  it("refuse d'activer les rôles de dev sur un hôte distant sans accord explicite", async () => {
+    await expect(
+      enableLoginRoles("postgres://studia:x@db.example.com:5432/studia", [], {}),
+    ).rejects.toThrow(/hôte distant/);
   });
 
   it("crée l'index HNSW cosinus sur les embeddings", async () => {
