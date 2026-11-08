@@ -21,7 +21,12 @@ Mentionner la clé dans les commits et PR. Claude met à jour les tickets via l'
   automatique (AI Act, annexe III).
 - **Public mineur** : RGPD art. 8 (consentement parental < 15 ans en France), aucun tracking
   publicitaire, aucune donnée utilisée pour l'entraînement, hébergement et sous-traitants UE.
-- i18n réel dès le départ : FR par défaut, EN ensuite. Aucun texte en dur dans les composants.
+- i18n réel dès le départ : FR par défaut, EN ensuite. Aucun texte en dur dans les composants :
+  toute chaîne visible va dans `packages/i18n/src/locales/{fr,en}.json` (ADR-0006).
+- Design system « Cahier & encre » (`packages/ui`, layer Nuxt, ADR-0006) : couleurs uniquement via
+  les tokens sémantiques (`bg-paper`, `text-ink`, `bg-accent` + `text-on-accent`…) ; toute
+  nouvelle association couleur/fond s'ajoute à `CONTRAST_PAIRS` (tests WCAG AA). Jamais de texte
+  blanc sur l'orange.
 
 ## Stack cible
 

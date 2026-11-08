@@ -11,6 +11,9 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
+    "@nuxtjs/i18n": "^10.6.0",
+    "@studia/i18n": "workspace:*",
+    "@studia/ui": "workspace:*",
     "nuxt": "^4.6.4",
     "vue": "^3.5.45",
     "vue-router": "^5.4.0"
