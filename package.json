@@ -13,7 +13,10 @@
     "test": "turbo run test",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "db:up": "docker compose up -d --wait",
+    "db:generate": "pnpm --filter @studia/db db:generate",
+    "db:migrate": "pnpm --filter @studia/db db:migrate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
