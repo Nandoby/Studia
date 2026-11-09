@@ -22,3 +22,7 @@ build/
 
 # Captures des outils navigateur (Playwright MCP)
 .playwright-mcp/
+
+# Rapports Playwright (STU-037)
+test-results/
+playwright-report/

@@ -21,6 +21,11 @@
     },
     "typecheck": {},
     "test": {},
+    "test:e2e": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "passThroughEnv": ["CI", "E2E_PORT", "PLAYWRIGHT_BROWSERS_PATH"]
+    },
     "dev": {
       "cache": false,
       "persistent": true
