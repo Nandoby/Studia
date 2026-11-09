@@ -26,3 +26,4 @@ build/
 # Rapports Playwright (STU-037)
 test-results/
 playwright-report/
+.e2e/

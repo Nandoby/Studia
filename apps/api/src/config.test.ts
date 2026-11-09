@@ -73,6 +73,25 @@ describe("loadConfig", () => {
     );
   });
 
+  it("lit la boîte d'envoi de test (MAIL_OUTBOX_FILE), absente par défaut", () => {
+    expect(loadConfig(base).mailOutboxFile).toBeNull();
+    expect(loadConfig({ ...base, MAIL_OUTBOX_FILE: "/tmp/outbox.jsonl" }).mailOutboxFile).toBe(
+      "/tmp/outbox.jsonl",
+    );
+  });
+
+  it("refuse MAIL_OUTBOX_FILE en production (liens de connexion écrits sur disque)", () => {
+    expect(() =>
+      loadConfig({
+        ...base,
+        NODE_ENV: "production",
+        WEB_ORIGIN: "https://app.studia.test",
+        BETTER_AUTH_URL: "https://app.studia.test",
+        MAIL_OUTBOX_FILE: "/tmp/outbox.jsonl",
+      }),
+    ).toThrow(/MAIL_OUTBOX_FILE/);
+  });
+
   it("découpe la liste des proxys de confiance", () => {
     expect(
       loadConfig({ ...base, TRUSTED_PROXIES: "10.0.0.1, 10.1.0.0/16," }).auth.trustedProxies,

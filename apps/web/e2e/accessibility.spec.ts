@@ -5,6 +5,7 @@ const PAGES = [
   { name: "accueil (fr)", path: "/", title: fr.home.title },
   { name: "accueil (en)", path: "/en", title: en.home.title },
   { name: "design system", path: "/design-system", title: fr.designSystem.title },
+  { name: "connexion", path: "/connexion", title: fr.auth.signIn.title },
   { name: "page 404", path: "/cette-page-n-existe-pas", title: fr.errors.notFoundTitle },
 ];
 

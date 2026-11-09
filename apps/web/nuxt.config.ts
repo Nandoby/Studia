@@ -10,6 +10,19 @@ export default defineNuxtConfig({
 
   modules: ["@nuxtjs/i18n"],
 
+  // ADR-0007 : le site relaie /api/auth/* et /v1/* vers l'API, joignable seulement en interne.
+  runtimeConfig: {
+    apiUrl: "http://127.0.0.1:3001", // NUXT_API_URL
+  },
+
+  // Pages dont le rendu dépend de la session (email dans la charge utile) : jamais en cache.
+  routeRules: {
+    "/espace": { headers: { "cache-control": "private, no-store" } },
+    "/en/espace": { headers: { "cache-control": "private, no-store" } },
+    "/connexion": { headers: { "cache-control": "private, no-store" } },
+    "/en/connexion": { headers: { "cache-control": "private, no-store" } },
+  },
+
   // i18n (STU-014, ADR-0006) : français sans préfixe, anglais sous /en, hreflang.
   i18n: {
     defaultLocale: DEFAULT_LOCALE,

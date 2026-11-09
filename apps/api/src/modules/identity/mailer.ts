@@ -1,3 +1,4 @@
+import { appendFile } from "node:fs/promises";
 import type { ApiConfig } from "../../config.ts";
 
 export interface MagicLinkMessage {
@@ -33,14 +34,33 @@ export function createConsoleMailer(log: (line: string) => void = console.info):
 }
 
 /**
+ * Développement et tests E2E : chaque email est ajouté au fichier, un objet JSON par ligne.
+ * Les tests de bout en bout y lisent le lien magique comme un élève le lirait dans sa boîte.
+ */
+export function createFileOutboxMailer(file: string): Mailer {
+  const write = (entry: Record<string, string>) =>
+    appendFile(file, `${JSON.stringify(entry)}\n`, { encoding: "utf8", mode: 0o600 });
+  return {
+    async sendMagicLink({ to, url }) {
+      await write({ kind: "magic_link", to, url });
+    },
+    async sendGuardianConsentRequest({ to, url, studentEmail }) {
+      await write({ kind: "guardian_consent", to, url, studentEmail });
+    },
+  };
+}
+
+/**
  * Aucun fournisseur d'email UE n'est encore choisi (ADR-0004) : en production, l'API refuse
  * de démarrer plutôt que d'écrire des liens de connexion dans les journaux.
  */
-export function createMailer(config: Pick<ApiConfig, "env">): Mailer {
+export function createMailer(config: Pick<ApiConfig, "env" | "mailOutboxFile">): Mailer {
   if (config.env === "production") {
     throw new Error(
       "Aucun fournisseur d'email configuré : le lien magique est indisponible en production.",
     );
   }
-  return createConsoleMailer();
+  return config.mailOutboxFile
+    ? createFileOutboxMailer(config.mailOutboxFile)
+    : createConsoleMailer();
 }
