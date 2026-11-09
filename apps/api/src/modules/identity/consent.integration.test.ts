@@ -70,8 +70,11 @@ describe.skipIf(!baseUrl)("âge et consentement parental (STU-012)", () => {
     await testDb?.drop();
   });
 
+  // Une IP distincte par test (compteur, pas de tirage au hasard qui pourrait se répéter) :
+  // les compteurs de limitation d'un test ne débordent pas sur le suivant.
+  let nextIp = 0;
   beforeEach(() => {
-    ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
+    ip = `198.51.100.${++nextIp}`;
   });
 
   async function signIn(email = `eleve-${randomUUID()}@example.test`) {

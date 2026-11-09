@@ -14,6 +14,9 @@ function passwordFor(role: LoginRole, env: NodeJS.ProcessEnv): string {
   return url ? credentialFromUrl(url).password : DEFAULT_PASSWORDS[role];
 }
 
+/** Clé du verrou consultatif qui sérialise la préparation des bases de test. */
+const TEST_SETUP_LOCK = 7_301_037;
+
 export interface TestDatabase {
   /** URL propriétaire de la base temporaire (données de test, hors RLS). */
   ownerUrl: string;
@@ -37,16 +40,26 @@ export async function createTestDatabase(
   const owner = new URL(baseUrl);
   owner.pathname = `/${name}`;
   const ownerUrl = owner.toString();
-  await runMigrations(ownerUrl);
-
   const passwords = {
     studia_api: passwordFor("studia_api", env),
     studia_auth: passwordFor("studia_auth", env),
   };
-  await enableLoginRoles(baseUrl, [
-    { role: "studia_api", password: passwords.studia_api },
-    { role: "studia_auth", password: passwords.studia_auth },
-  ]);
+
+  // Les rôles sont globaux au cluster : deux suites qui migrent en parallèle (fichiers Vitest,
+  // packages db et api sous Turbo) se disputeraient le même CREATE ROLE. Verrou consultatif
+  // de session sur la base principale : migrations et activation des rôles une à la fois.
+  const lock = await admin.reserve();
+  await lock`select pg_advisory_lock(${TEST_SETUP_LOCK})`;
+  try {
+    await runMigrations(ownerUrl);
+    await enableLoginRoles(baseUrl, [
+      { role: "studia_api", password: passwords.studia_api },
+      { role: "studia_auth", password: passwords.studia_auth },
+    ]);
+  } finally {
+    await lock`select pg_advisory_unlock(${TEST_SETUP_LOCK})`;
+    lock.release();
+  }
 
   return {
     ownerUrl,

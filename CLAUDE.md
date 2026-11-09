@@ -117,7 +117,10 @@ pnpm db:dev-roles        # active LOGIN pour studia_api / studia_auth (dev uniqu
 pnpm db:generate         # nouvelle migration après modification du schéma
 ```
 
-À venir : `pnpm test:e2e` (Playwright, STU-037).
+Tests E2E (Playwright, STU-037) : `pnpm test:e2e` construit le web puis lance
+`apps/web/e2e` sur le build de prod (port `E2E_PORT`, défaut 3300 ; Chromium bureau + mobile,
+axe WCAG 2.2 AA en thème clair et sombre). Une fois : `pnpm --filter @studia/web exec
+playwright install chromium`. Les textes attendus viennent des catalogues i18n, jamais en dur.
 
 Points d'attention :
 
