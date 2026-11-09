@@ -57,9 +57,13 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
     await testDb?.drop();
   });
 
+  // Une IP distincte par test : les compteurs de limitation ne se croisent pas. Un compteur,
+  // pas un tirage au hasard (12 tests sur 250 adresses : collision dans ~25 % des runs).
+  let nextIp = 0;
+  const freshIp = () => `198.51.100.${++nextIp}`;
+
   beforeEach(() => {
-    // Une IP par test : les compteurs de limitation ne se croisent pas.
-    ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
+    ip = freshIp();
   });
 
   function requestLink(email: string, init: { origin?: string; callbackURL?: string } = {}) {
@@ -188,7 +192,7 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
       authDb: pools[1]?.db as ReturnType<typeof createDb>["db"],
       mailer: silentMailer,
     });
-    const direct = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
+    const direct = freshIp();
     const statuses: number[] = [];
     for (let i = 0; i < 6; i++) {
       const res = await proxied.handler(
