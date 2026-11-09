@@ -1,6 +1,7 @@
 // @ts-check
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
+import pluginVue from "eslint-plugin-vue";
 
 export default tseslint.config(
   {
@@ -20,6 +21,25 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/consistent-type-imports": "error",
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+  ...pluginVue.configs["flat/recommended"],
+  {
+    // ADR-0006 : aucun texte en dur dans les templates, tout passe par l'i18n.
+    files: ["**/*.vue"],
+    languageOptions: {
+      parserOptions: { parser: tseslint.parser, extraFileExtensions: [".vue"] },
+    },
+    rules: {
+      "no-undef": "off", // auto-imports Nuxt ; TypeScript vérifie déjà les noms
+      "vue/no-bare-strings-in-template": "error",
+      "vue/multi-word-component-names": "off",
+      "vue/require-default-prop": "off",
+      "vue/singleline-html-element-content-newline": "off",
+      "vue/max-attributes-per-line": "off",
+      "vue/html-self-closing": "off",
+      "vue/html-closing-bracket-newline": "off",
+      "vue/html-indent": "off",
     },
   },
   {
