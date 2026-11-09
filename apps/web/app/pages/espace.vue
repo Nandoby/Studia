@@ -31,15 +31,19 @@ async function signOut() {
 </script>
 
 <template>
-  <section class="flex flex-col items-start gap-6 py-6">
-    <h1 class="text-4xl font-semibold">{{ t("auth.space.title") }}</h1>
-    <p v-if="user" class="text-lg">{{ t("auth.space.signedInAs", { email: user.email }) }}</p>
-    <UiButton variant="secondary" :loading="signingOut" @click="signOut">
-      {{ t("auth.space.signOut") }}
-    </UiButton>
-    <!-- Région toujours présente (annoncée à son remplissage), comme les erreurs de UiTextField. -->
-    <p aria-live="assertive" class="text-sm font-medium text-danger empty:hidden">
-      {{ signOutFailed ? t("auth.space.signOutError") : "" }}
-    </p>
+  <section class="frame grid grid-cols-12 gap-x-4 pt-10 pb-24 md:gap-x-6 md:pt-[10vh] md:pb-40">
+    <div class="col-span-12 flex flex-col items-start gap-6 md:col-span-8 md:col-start-5">
+      <h1 class="text-title">{{ t("auth.space.title") }}</h1>
+      <p v-if="user" class="text-statement">
+        {{ t("auth.space.signedInAs", { email: user.email }) }}
+      </p>
+      <UiButton variant="secondary" :loading="signingOut" @click="signOut">
+        {{ t("auth.space.signOut") }}
+      </UiButton>
+      <!-- Région toujours présente (annoncée à son remplissage), comme les erreurs de UiTextField. -->
+      <p aria-live="assertive" class="text-sm font-medium text-danger">
+        {{ signOutFailed ? t("auth.space.signOutError") : "" }}
+      </p>
+    </div>
   </section>
 </template>

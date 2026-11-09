@@ -104,4 +104,12 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
   { fg: "focus", bg: "paper", min: MIN_UI_CONTRAST, usage: "anneau de focus" },
   { fg: "focus", bg: "surface", min: MIN_UI_CONTRAST, usage: "anneau de focus" },
   { fg: "primary", bg: "paper", min: MIN_UI_CONTRAST, usage: "bouton principal (forme)" },
+  // Champs inversés (STU-069 : fin d'accueil, pied de page) : --focus y prend on-primary.
+  {
+    fg: "on-primary",
+    bg: "primary",
+    min: MIN_UI_CONTRAST,
+    usage: "anneau de focus sur champ inversé",
+  },
+  { fg: "paper", bg: "primary", min: MIN_UI_CONTRAST, usage: "bouton inverse (forme)" },
 ];

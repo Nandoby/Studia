@@ -27,3 +27,4 @@ build/
 test-results/
 playwright-report/
 .e2e/
+.taste-skill/

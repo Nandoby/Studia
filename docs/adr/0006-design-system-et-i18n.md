@@ -57,6 +57,29 @@ aucune ressource chargée depuis un tiers hors UE.
 - Clés typées : `DefineLocaleMessage` étend le schéma du catalogue français.
 - Textes en dur interdits par `vue/no-bare-strings-in-template` (eslint-plugin-vue).
 
+### Direction artistique (STU-069, 2026-11-09)
+
+Les tokens ne suffisaient pas : sans mise en scène, le site paraissait plat. La direction,
+choisie avec le skill `design-taste-frontend` (direction « editorial-report », palette et polices
+conservées), tient en une phrase : **la marge de la copie à grands carreaux devient l'axe de la
+page** ; on écrit dans la colonne, la méthode s'annote dans la marge.
+
+- **Cadre** : `.frame` (une seule paire de marges, 20 px puis 32 px) et une grille de 12 colonnes.
+  L'axe est le début de la 5ᵉ colonne (un tiers de la largeur) : titres et textes partent de là,
+  la zone de gauche porte des notes, des faits ou reste vide. Sur téléphone, l'axe se replie sur
+  la marge.
+- **Typographie** : cinq tailles visibles (`text-display`, `text-title`, `text-statement`,
+  `text-lg`, `text-sm`) ; Fraunces 800 pour les titres, Inter pour le texte.
+- **Matière** : réglure Séyès (`UiSeyes`), champs de couleur pleins (encre inversée, surligneur),
+  angles droits (`--radius-control: 0`). Ni ombre au repos, ni dégradé, ni filet décoratif.
+- **Images** : le produit se montre par ses propres fragments d'interface (copie, fiche,
+  flashcard, quiz), pas par des photos d'illustration.
+- **Pièce vivante** : sur l'accueil, un exercice dont on révèle les étapes en choisissant la
+  question qui y mène (`<details>` : sans JavaScript, au clavier, au lecteur d'écran).
+- **Mouvement** : titre à lignes masquées, entrées décalées, apparition au défilement
+  (`v-reveal`), retour d'appui sur les boutons. Transform et opacity uniquement, conditionné à
+  `html.js` (retiré si l'application ne démarre pas) et désactivé en mouvement réduit.
+
 ## Conséquences
 
 - Toute nouvelle couleur ou association passe par `tokens.ts` et ses tests de contraste.
@@ -65,3 +88,6 @@ aucune ressource chargée depuis un tiers hors UE.
 - La règle ESLint Vue est à activer à la main (le hook ECC protège `eslint.config.mjs`).
 - Suivi : préchargement des sous-ensembles latins des polices (le navigateur ne télécharge déjà
   que les sous-ensembles utiles grâce à `unicode-range`).
+- Direction artistique : toute nouvelle page part du cadre et de l'axe ; les écrans d'application
+  (STU-064…) reprennent les mêmes tailles, la copie Séyès pour les formulaires et le champ inversé
+  pour les moments forts.

@@ -9,13 +9,10 @@ const others = computed(() => locales.value.filter((l) => l.code !== locale.valu
 </script>
 
 <template>
-  <ul :aria-label="t('locale.label')" class="flex gap-2">
+  <!-- Couleur héritée : le sélecteur se pose sur n'importe quel fond du design system. -->
+  <ul :aria-label="t('locale.label')" class="flex flex-col gap-2">
     <li v-for="l in others" :key="l.code">
-      <NuxtLink
-        :to="switchLocalePath(l.code)"
-        :hreflang="l.language"
-        class="inline-flex min-h-9 items-center rounded-control px-3 text-sm font-medium text-ink no-underline hover:bg-surface-muted"
-      >
+      <NuxtLink :to="switchLocalePath(l.code)" :hreflang="l.language" class="nav-link">
         <span :lang="l.language">{{ l.name }}</span>
       </NuxtLink>
     </li>

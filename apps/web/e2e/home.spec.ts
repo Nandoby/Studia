@@ -95,3 +95,30 @@ test("la vitrine du design system n'est pas indexée", async ({ page }) => {
   await page.goto("/design-system");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
 });
+
+test("la copie révèle les étapes une à une, à partir de la question", async ({ page }) => {
+  const copie = fr.home.copie;
+  await gotoHydrated(page, "/");
+
+  // Une seule question visible au départ ; les étapes suivantes restent cachées.
+  await expect(page.getByText(copie.q1)).toBeVisible();
+  await expect(page.getByText(copie.line1)).toBeHidden();
+  await expect(page.getByText(copie.q2)).toBeHidden();
+
+  await page.getByText(copie.q1).click();
+  await expect(page.getByText(copie.line1)).toBeVisible();
+  await expect(page.getByText(copie.note1)).toBeVisible();
+  await expect(page.getByText(copie.q3)).toBeHidden();
+
+  // Au clavier, comme une question de cours.
+  await page.getByText(copie.q2).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(copie.line2)).toBeVisible();
+  await page.getByText(copie.q3).click();
+  await expect(page.getByText(copie.line3)).toBeVisible();
+
+  // Tout est révélé : on peut recommencer, le focus revient à la première question.
+  await page.getByRole("button", { name: copie.restart }).click();
+  await expect(page.getByText(copie.line1)).toBeHidden();
+  await expect(page.locator("summary", { hasText: copie.q1 })).toBeFocused();
+});

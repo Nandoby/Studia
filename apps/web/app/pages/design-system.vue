@@ -9,7 +9,7 @@ const email = ref("");
 </script>
 
 <template>
-  <div class="flex flex-col gap-12">
+  <div class="frame flex flex-col gap-12 py-10">
     <header class="flex flex-col gap-3">
       <h1 class="text-4xl font-semibold">{{ t("designSystem.title") }}</h1>
       <p class="text-lg text-ink-muted">{{ t("designSystem.lead") }}</p>
