@@ -36,6 +36,8 @@ const EnvSchema = z
         )
         .pipe(z.array(z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]))),
     ),
+    /** Dev et tests E2E : emails écrits dans ce fichier (JSON par ligne) au lieu de la console. */
+    MAIL_OUTBOX_FILE: optional(z.string().min(1)),
   })
   .superRefine((env, ctx) => {
     if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
@@ -51,6 +53,13 @@ const EnvSchema = z
           ctx.addIssue({ code: "custom", path: [key], message: "HTTPS obligatoire en production" });
         }
       }
+      if (env.MAIL_OUTBOX_FILE) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["MAIL_OUTBOX_FILE"],
+          message: "MAIL_OUTBOX_FILE interdit en production (liens de connexion sur disque)",
+        });
+      }
     }
   });
 
@@ -65,6 +74,8 @@ export interface ApiConfig {
     trustedProxies: string[];
   };
   database: { apiUrl: string; authUrl: string };
+  /** Boîte d'envoi de test (hors production), sinon null. */
+  mailOutboxFile: string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -87,5 +98,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       trustedProxies: e.TRUSTED_PROXIES ?? [],
     },
     database: { apiUrl: e.API_DATABASE_URL, authUrl: e.AUTH_DATABASE_URL },
+    mailOutboxFile: e.MAIL_OUTBOX_FILE ?? null,
   };
 }

@@ -58,5 +58,29 @@
   },
   "form": {
     "required": "required"
+  },
+  "auth": {
+    "signIn": {
+      "metaTitle": "Sign in",
+      "title": "Sign in",
+      "lead": "Enter your email address and we’ll send you a sign-in link. No password needed.",
+      "emailLabel": "Your email address",
+      "submit": "Send me a link",
+      "invalidEmail": "Check your email address: it doesn’t look complete.",
+      "rateLimited": "Too many requests at once. Try again in a few minutes.",
+      "generic": "We couldn’t send the link. Try again in a moment.",
+      "linkInvalid": "This link no longer works: it has expired or was already used. Ask for a new one.",
+      "sentTitle": "Check your inbox",
+      "sentBody": "We sent a sign-in link to {email}. It’s valid for 10 minutes.",
+      "sentHint": "Nothing there? Check your spam folder.",
+      "otherEmail": "Use another address"
+    },
+    "space": {
+      "metaTitle": "Your space",
+      "title": "Your space",
+      "signedInAs": "Sign-in address: {email}",
+      "signOut": "Sign out",
+      "signOutError": "Sign-out failed. Try again in a moment."
+    }
   }
 }

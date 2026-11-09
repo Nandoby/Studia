@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, useId, useTemplateRef } from "vue";
 
 // Les attributs libres (placeholder, maxlength, aria-*…) vont au champ, pas au conteneur.
 defineOptions({ inheritAttrs: false });
@@ -29,6 +29,10 @@ const id = useId();
 const hintId = `${id}-hint`;
 const errorId = `${id}-error`;
 
+const input = useTemplateRef<HTMLInputElement>("input");
+/** Pour renvoyer le focus sur le champ (erreur de saisie, retour au formulaire). */
+defineExpose({ focus: () => input.value?.focus() });
+
 const describedBy = computed(
   () =>
     [props.hint ? hintId : null, props.error ? errorId : null].filter(Boolean).join(" ") ||
@@ -48,6 +52,7 @@ const describedBy = computed(
     <input
       v-bind="$attrs"
       :id="id"
+      ref="input"
       v-model="model"
       :type="type"
       :name="name"

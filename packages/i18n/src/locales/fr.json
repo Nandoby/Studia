@@ -58,5 +58,29 @@
   },
   "form": {
     "required": "obligatoire"
+  },
+  "auth": {
+    "signIn": {
+      "metaTitle": "Connexion",
+      "title": "Connecte-toi",
+      "lead": "Entre ton adresse email : on t’envoie un lien pour te connecter, sans mot de passe.",
+      "emailLabel": "Ton adresse email",
+      "submit": "Recevoir mon lien",
+      "invalidEmail": "Vérifie ton adresse email : elle n’a pas l’air complète.",
+      "rateLimited": "Trop de demandes d’un coup. Réessaie dans quelques minutes.",
+      "generic": "Le lien n’a pas pu être envoyé. Réessaie dans un instant.",
+      "linkInvalid": "Ce lien ne fonctionne plus : il a expiré ou a déjà servi. Demandes-en un nouveau.",
+      "sentTitle": "Vérifie ta boîte mail",
+      "sentBody": "On a envoyé un lien de connexion à {email}. Il est valable 10 minutes.",
+      "sentHint": "Rien reçu ? Regarde dans les courriers indésirables.",
+      "otherEmail": "Utiliser une autre adresse"
+    },
+    "space": {
+      "metaTitle": "Ton espace",
+      "title": "Ton espace",
+      "signedInAs": "Adresse de connexion : {email}",
+      "signOut": "Se déconnecter",
+      "signOutError": "La déconnexion a échoué. Réessaie dans un instant."
+    }
   }
 }

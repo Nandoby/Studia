@@ -9,11 +9,13 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck && tsc -p e2e/tsconfig.json",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test": "vitest run"
   },
   "dependencies": {
     "@nuxtjs/i18n": "^10.6.0",
     "@studia/i18n": "workspace:*",
+    "@studia/schemas": "workspace:*",
     "@studia/ui": "workspace:*",
     "nuxt": "^4.6.4",
     "vue": "^3.5.45",
@@ -22,8 +24,10 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "~1.64.1",
+    "@studia/db": "workspace:*",
     "@types/node": "^26.6.6",
     "typescript": "~6.0.3",
+    "vitest": "^5.1.0",
     "vue-tsc": "^3.3.14"
   }
 }

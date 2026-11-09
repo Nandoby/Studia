@@ -117,10 +117,17 @@ pnpm db:dev-roles        # active LOGIN pour studia_api / studia_auth (dev uniqu
 pnpm db:generate         # nouvelle migration après modification du schéma
 ```
 
-Tests E2E (Playwright, STU-037) : `pnpm test:e2e` construit le web puis lance
-`apps/web/e2e` sur le build de prod (port `E2E_PORT`, défaut 3300 ; Chromium bureau + mobile,
-axe WCAG 2.2 AA en thème clair et sombre). Une fois : `pnpm --filter @studia/web exec
+Tests E2E (Playwright, STU-037) : `pnpm test:e2e` construit le web et l'API puis lance
+`apps/web/e2e` sur les builds de prod (site `E2E_PORT` 3300, API `E2E_API_PORT` 3301 ; Chromium
+bureau + mobile, axe WCAG 2.2 AA en thème clair et sombre). Base de dev migrée et rôles activés
+requis (`db:up`, `db:migrate`, `db:dev-roles`). Les liens magiques sont lus dans
+`apps/web/.e2e/outbox.jsonl` (`MAIL_OUTBOX_FILE`). Une fois : `pnpm --filter @studia/web exec
 playwright install chromium`. Les textes attendus viennent des catalogues i18n, jamais en dur.
+
+Web ↔ API (ADR-0007) : le navigateur ne parle qu'au site ; Nuxt relaie `/api/auth/*` et `/v1/*`
+vers `NUXT_API_URL` (`apps/web/server/lib/relay.ts`). Cookie de session sur le domaine du site,
+`BETTER_AUTH_URL` = origine du site. Utilisateur courant : `useCurrentUser()`, pages protégées
+par les middlewares `auth` / `guest`.
 
 Points d'attention :
 

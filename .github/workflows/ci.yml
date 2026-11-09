@@ -65,7 +65,19 @@ jobs:
       - name: Installer Chromium (Playwright)
         run: pnpm --filter @studia/web exec playwright install --with-deps chromium
 
+      # Base du service Postgres pour l'API lancée par Playwright (identifiants de CI, jetables).
+      - name: Préparer la base E2E
+        env:
+          API_DATABASE_URL: postgres://studia_api:studia_api_dev@localhost:5432/studia
+          AUTH_DATABASE_URL: postgres://studia_auth:studia_auth_dev@localhost:5432/studia
+        run: pnpm db:migrate && pnpm db:dev-roles
+
       - name: Tests E2E (Playwright)
+        env:
+          API_DATABASE_URL: postgres://studia_api:studia_api_dev@localhost:5432/studia
+          AUTH_DATABASE_URL: postgres://studia_auth:studia_auth_dev@localhost:5432/studia
+          # Valeur de test, sans usage hors de ce job (pas un secret).
+          BETTER_AUTH_SECRET: ci-e2e-only-not-a-secret-0123456789abcdef
         run: pnpm test:e2e
 
       - name: Rapport Playwright
