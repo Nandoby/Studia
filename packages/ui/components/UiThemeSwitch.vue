@@ -15,12 +15,14 @@ const OPTIONS: ThemePreference[] = ["system", "light", "dark"];
 </script>
 
 <template>
-  <fieldset class="inline-flex rounded-control border border-border-strong bg-surface p-0.5">
+  <fieldset
+    class="inline-flex border border-transparent bg-paper p-1 text-ink [--focus:var(--ink)]"
+  >
     <legend class="sr-only">{{ legend }}</legend>
     <label
       v-for="option in OPTIONS"
       :key="option"
-      class="relative cursor-pointer rounded-[calc(var(--radius-control)-2px)] px-3 py-1.5 text-sm font-medium has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus forced-colors:has-checked:underline forced-colors:has-checked:decoration-2 forced-colors:has-checked:underline-offset-4 forced-colors:has-checked:outline-2 forced-colors:has-checked:outline-[Highlight]"
+      class="relative cursor-pointer px-3 py-1.5 text-sm font-medium has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus forced-colors:has-checked:underline forced-colors:has-checked:decoration-2 forced-colors:has-checked:underline-offset-4 forced-colors:has-checked:outline-2 forced-colors:has-checked:outline-[Highlight]"
     >
       <input
         v-model="model"

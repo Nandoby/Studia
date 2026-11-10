@@ -31,6 +31,19 @@ export async function gotoHydrated(page: Page, path: string) {
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 export async function expectNoA11yViolations(page: Page): Promise<void> {
+  // Contenu révélé au défilement (STU-069) : axe doit voir toute la page dans son état final,
+  // une fois les entrées animées terminées (l'opacité en cours fausserait le contraste).
+  await page.evaluate(async () => {
+    for (const el of document.querySelectorAll("[data-reveal]")) el.setAttribute("data-in", "");
+    await new Promise(requestAnimationFrame);
+    await Promise.all(
+      document
+        .getAnimations()
+        // Les animations sans fin (indicateur de chargement) ne se terminent jamais.
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    );
+  });
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   const summary = violations.map((v) => ({
     id: v.id,

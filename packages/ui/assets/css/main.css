@@ -9,6 +9,7 @@
 
 /* Composants du layer (hors du projet Nuxt qui l'étend). */
 @source "../../components";
+@source "../../utils";
 
 /* Thème clair : défaut. */
 :root {
@@ -97,8 +98,33 @@
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
 
-  --radius-control: 0.625rem;
-  --radius-card: 1rem;
+  /* Direction artistique (STU-069) : angles droits, comme une feuille de copie. */
+  --radius-control: 0;
+  --radius-card: 0;
+}
+
+/*
+ * Échelle typographique : cinq tailles visibles (display, title, statement, lg, sm).
+ * Bloc @theme non « inline » : les utilitaires lisent la variable, que la media query surcharge.
+ */
+@theme {
+  --text-display: clamp(3rem, 11vw, 4.5rem);
+  --text-display--line-height: 0.92;
+  --text-title: clamp(2.25rem, 5vw, 5.5rem);
+  --text-title--line-height: 0.98;
+  --text-statement: clamp(1.375rem, 1.8vw, 1.75rem);
+  --text-statement--line-height: 1.3;
+
+  /* Mouvement : courbes et durées partagées (le style réduit les annule). */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Le titre d'affichage grandit avec l'écran au-delà du téléphone. */
+@media (width >= 48rem) {
+  :root {
+    --text-display: clamp(4.5rem, 7vw, 8.5rem);
+  }
 }
 
 @layer base {
@@ -140,6 +166,12 @@
     color: var(--ink);
   }
 
+  h1,
+  h2 {
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -148,6 +180,106 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+    }
+  }
+}
+
+/*
+ * Mouvement (STU-069). Tout est conditionné à `html.js` (posé par le plugin `reveal` avant le
+ * premier rendu) et à prefers-reduced-motion : sans script ou en mouvement réduit, le contenu
+ * est simplement là. Transform et opacity uniquement.
+ */
+@layer components {
+  /* Cadre de page : une seule paire de marges, partout. Grille de 12 colonnes à l'intérieur ;
+     l'axe éditorial est le début de la 5e colonne (un tiers de la largeur). */
+  .frame {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 105rem;
+    padding-inline: 1.25rem;
+  }
+  @media (width >= 48rem) {
+    .frame {
+      padding-inline: 2rem;
+    }
+  }
+
+  /* Lien de navigation : souligné au survol, couleur du texte environnant. */
+  .nav-link {
+    /* inline-block : la cible fait la hauteur de ligne, ≥ 24 px (2.5.8). */
+    display: inline-block;
+    color: inherit;
+    font-weight: 500;
+    text-decoration-line: underline;
+    text-decoration-color: transparent;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.3em;
+    transition: text-decoration-color 180ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .nav-link:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+
+  /* Titre à lignes masquées : chaque ligne monte de derrière sa propre ligne de base. */
+  .lines .line {
+    display: block;
+    overflow: hidden;
+    padding-bottom: 0.1em;
+    margin-bottom: -0.1em;
+  }
+  .lines [data-line] {
+    display: block;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .js .lines [data-line] {
+      transform: translateY(105%);
+      animation: ui-line-up 900ms var(--ease-expo) forwards;
+      animation-delay: calc(var(--i, 0) * 110ms + 120ms);
+    }
+    .js [data-enter] {
+      opacity: 0;
+      transform: translateY(16px);
+      animation: ui-enter 700ms var(--ease-out) forwards;
+      animation-delay: calc(var(--i, 0) * 80ms + 450ms);
+    }
+    /* Apparition au défilement, une seule fois (directive v-reveal). */
+    .js [data-reveal] {
+      opacity: 0;
+      transform: translateY(24px);
+      transition:
+        opacity 700ms var(--ease-out),
+        transform 900ms var(--ease-out);
+      transition-delay: calc(var(--i, 0) * 80ms);
+    }
+    .js [data-reveal][data-in] {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* À l'impression, tout est visible, révélé ou non. */
+  @media print {
+    .js [data-reveal],
+    .js [data-enter],
+    .js .lines [data-line] {
+      opacity: 1;
+      transform: none;
+      animation: none;
+    }
+  }
+
+  @keyframes ui-line-up {
+    to {
+      transform: none;
+    }
+  }
+  @keyframes ui-enter {
+    to {
+      opacity: 1;
+      transform: none;
     }
   }
 }
