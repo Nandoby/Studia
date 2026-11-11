@@ -31,3 +31,6 @@ playwright-report/
 
 # Emails de développement (MAIL_OUTBOX_FILE) : liens de connexion, jamais versionnés
 .dev-outbox.jsonl
+
+# Rapports du banc d'essai des modèles (STU-083)
+packages/prompts/evals/results/
