@@ -48,9 +48,11 @@ elle ne laisse aujourd'hui aucune voie vers Claude.
   Haiku, Sonnet et Opus 5.5 : l'inférence reste dans des régions de l'UE (Paris, Francfort,
   Stockholm, Milan, Espagne, Irlande d'après la documentation AWS au 2026-11-11). Prompt caching
   disponible.
-- Client : le client Bedrock du SDK officiel (`@anthropic-ai/bedrock-sdk`, client Mantle), derrière
-  l'adaptateur de `packages/prompts` (STU-021). Les identifiants de modèle Bedrock restent dans
-  `packages/prompts`, comme les autres.
+- Client : le client Bedrock du SDK officiel (`@anthropic-ai/bedrock-sdk`), derrière l'interface de
+  `packages/prompts`. Les identifiants de modèle Bedrock restent dans `packages/prompts`, comme
+  les autres. **Point d'entrée à confirmer sur un compte AWS** (STU-084) : la fiche AWS de Sonnet
+  5.5 ne propose les profils UE (`eu.anthropic.…`) que sur `bedrock-runtime`, pas sur
+  `bedrock-mantle` (lecture du 2026-11-11) ; le client Mantle n'est donc pas acquis.
 - Garde-fous : politique IAM qui interdit les profils mondiaux (`global.*`) et les régions sources
   hors UE (Londres, Zurich) ; journalisation des invocations désactivée ; confirmation écrite
   d'AWS sur la conservation liée à la détection d'abus.
@@ -64,7 +66,7 @@ elle ne laisse aujourd'hui aucune voie vers Claude.
   Elle sert **uniquement au développement et aux tests**, avec des données fictives ou les
   documents du développeur, **jamais des données d'élèves**.
 - La clé (`ANTHROPIC_API_KEY`) reste dans le `.env` local. La configuration de l'API refusera en
-  production le fournisseur « API directe » (STU-021).
+  production une clé d'API directe (STU-021).
 
 ### Autres sous-traitants
 
@@ -75,8 +77,9 @@ elle ne laisse aujourd'hui aucune voie vers Claude.
 
 ## Conséquences
 
-- STU-021 implémente deux fournisseurs derrière une même interface : API directe (dev) et Bedrock
-  UE (production), choisis par configuration ; la production refuse l'API directe.
+- STU-021 pose l'interface et le fournisseur API directe (dev), que la production refuse. Le
+  fournisseur Bedrock UE (STU-084) est écrit et testé sur un compte AWS avant la mise en
+  production (décision du 2026-11-11 : pas de dépense AWS pendant le développement).
 - STU-016 (dépôt de fichiers) cible l'Object Storage Scaleway fr-par.
 - Avant la mise en production : vérifier les prix (Scaleway, Bedrock UE, dont l'éventuel surcoût
   du profil géographique), signer les DPA (Scaleway, AWS), configurer les politiques IAM, décider

@@ -1,6 +1,8 @@
+import Anthropic from "@anthropic-ai/sdk";
+
 /**
- * Fournisseurs du banc d'essai (STU-083), appelés par fetch sans SDK : Ollama (local), Anthropic
- * et Mistral si une clé est fournie. Ne leur envoyer que les cas du banc, jamais de données
+ * Fournisseurs du banc d'essai (STU-083) : Ollama (local) et Mistral par fetch, Anthropic par le
+ * SDK officiel, si une clé est fournie. Ne leur envoyer que les cas du banc, jamais de données
  * d'élève : l'API Anthropic directe ne traite pas encore en UE (comparatif STU-007).
  */
 export interface Completion {
@@ -62,24 +64,26 @@ function ollama(model: string): Provider {
   };
 }
 
-// Pas de `temperature` : les modèles Claude récents le refusent (« deprecated for this model »).
+// SDK officiel (erreurs typées, reprises automatiques). Pas de `temperature` : les modèles Claude
+// récents le refusent.
 function anthropic(model: string): Provider {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY manquante");
+  const client = new Anthropic({ apiKey: key, timeout: 300_000 });
   return {
     label: `anthropic:${model}`,
     async complete(system, user) {
       const start = performance.now();
-      const data = await postJson(
-        "https://api.anthropic.com/v1/messages",
-        { "x-api-key": key, "anthropic-version": "2023-06-01" },
-        { model, max_tokens: MAX_TOKENS, system, messages: [{ role: "user", content: user }] },
-      );
-      const blocks = (data.content as Array<{ type: string; text?: string }>) ?? [];
+      const message = await client.messages.create({
+        model,
+        max_tokens: MAX_TOKENS,
+        system,
+        messages: [{ role: "user", content: user }],
+      });
       return {
-        text: blocks.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join(""),
+        text: message.content.map((b) => (b.type === "text" ? b.text : "")).join(""),
         ms: performance.now() - start,
-        outputTokens: (data.usage as { output_tokens?: number } | undefined)?.output_tokens,
+        outputTokens: message.usage.output_tokens,
       };
     },
   };
