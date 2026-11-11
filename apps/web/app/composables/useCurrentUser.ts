@@ -18,7 +18,8 @@ export function useCurrentUser() {
     const response = await $fetch.raw("/v1/me", { headers: cookie });
     if (event) {
       for (const setCookie of response.headers.getSetCookie()) {
-        appendResponseHeader(event, "set-cookie", setCookie);
+        // API Node directement : les utilitaires h3 ne sont pas auto-importés dans l'application.
+        event.node.res.appendHeader("set-cookie", setCookie);
       }
     }
     return response._data;
