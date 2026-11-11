@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import UiButton from "./UiButton.vue";
 import UiCard from "./UiCard.vue";
 import UiLogo from "./UiLogo.vue";
+import UiSelectField from "./UiSelectField.vue";
 import UiTextField from "./UiTextField.vue";
 import UiThemeSwitch from "./UiThemeSwitch.vue";
 
@@ -83,6 +84,35 @@ describe("UiTextField", () => {
     const w = mount(UiTextField, { props: { label: "Prénom", modelValue: "" } });
     await w.get("input").setValue("Léa");
     expect(w.emitted("update:modelValue")?.[0]).toEqual(["Léa"]);
+  });
+});
+
+describe("UiSelectField", () => {
+  const options = [
+    { value: "1", label: "janvier" },
+    { value: "2", label: "février" },
+  ];
+
+  it("associe le libellé, propose une première option vide désactivée", () => {
+    const w = mount(UiSelectField, { props: { label: "Mois", options, placeholder: "Choisis" } });
+    const select = w.get("select");
+    expect(w.get("label").attributes("for")).toBe(select.attributes("id"));
+    const [first] = w.findAll("option");
+    expect(first?.text()).toBe("Choisis");
+    expect(first?.attributes("disabled")).toBeDefined();
+    expect(w.findAll("option")).toHaveLength(3);
+  });
+
+  it("relie l'erreur, marque le champ invalide et émet le choix", async () => {
+    const w = mount(UiSelectField, {
+      props: { label: "Mois", options, error: "Choisis un mois", modelValue: "" },
+    });
+    const select = w.get("select");
+    expect(select.attributes("aria-invalid")).toBe("true");
+    const describedBy = select.attributes("aria-describedby") ?? "";
+    expect(w.get(`[id="${describedBy}"]`).text()).toBe("Choisis un mois");
+    await select.setValue("2");
+    expect(w.emitted("update:modelValue")?.[0]).toEqual(["2"]);
   });
 });
 

@@ -198,7 +198,69 @@
       "title": "Your space",
       "signedInAs": "Sign-in address: {email}",
       "signOut": "Sign out",
-      "signOutError": "Sign-out failed. Try again in a moment."
+      "signOutError": "Sign-out failed. Try again in a moment.",
+      "ready": "Your account is ready."
+    },
+    "age": {
+      "title": "Your date of birth",
+      "lead": "Month and year are enough. If you are under 15, we will also ask a parent to agree.",
+      "legend": "Date of birth",
+      "month": "Month",
+      "year": "Year",
+      "choose": "Choose",
+      "note": "Check carefully: you won’t be able to change it later.",
+      "submit": "Confirm",
+      "invalid": "That date isn’t possible. Check the month and year.",
+      "generic": "Saving failed. Try again in a moment.",
+      "missingMonth": "Choose the month.",
+      "missingYear": "Choose the year.",
+      "reviewTitle": "Your date of birth: {date}",
+      "reviewQuestion": "Is that right? You won’t be able to change it later.",
+      "reviewConfirm": "Yes, confirm",
+      "reviewEdit": "Change"
+    },
+    "guardian": {
+      "title": "A parent’s agreement",
+      "lead": "As you are under 15, the law requires a parent’s agreement before you upload your lessons. We email them; they just need to confirm.",
+      "emailLabel": "Your parent’s email address",
+      "hint": "A parent’s or a responsible adult’s, not yours.",
+      "submit": "Send the request",
+      "invalidEmail": "Check your parent’s email address: it doesn’t look complete.",
+      "isStudent": "That’s your own address: we need a parent’s.",
+      "rateLimited": "Too many requests today. Try again tomorrow, or ask your parent to check their email.",
+      "generic": "The request couldn’t be sent. Try again in a moment.",
+      "meanwhile": "Until then, your account is limited: you can’t upload lessons yet."
+    },
+    "waiting": {
+      "title": "Waiting for your parent",
+      "body": "We emailed your parent. As soon as they confirm, all of Studia opens up for you.",
+      "hint": "The link is valid for 7 days. Nothing arrived? Ask them to check their spam folder.",
+      "check": "Check now",
+      "stillPending": "No confirmation yet. Try again once your parent has clicked the link.",
+      "change": "Resend or change address",
+      "sent": "Sent: your parent got a new email.",
+      "checkFailed": "The check failed. Try again in a moment."
     }
+  },
+  "consent": {
+    "metaTitle": "Parental consent",
+    "title": "Parental consent",
+    "checking": "Checking the link…",
+    "noscript": "If nothing happens, JavaScript may be turned off: this page needs it to check the link from the email.",
+    "request": "The student with the address {email} is asking a parent to agree to their use of Studia.",
+    "why": "In France, under 15, a parent’s agreement is required to use an online service that processes personal data.",
+    "listTitle": "What this agreement allows",
+    "item1": "Uploading lessons and exercises, and getting step-by-step explanations, revision sheets, cards and quizzes from them.",
+    "item2": "Data is hosted in the European Union, with no advertising and no resale.",
+    "item3": "Homework is never used to train an AI.",
+    "confirm": "I agree",
+    "ignore": "Unexpected request? Just ignore this message: without agreement, the account stays limited.",
+    "grantedTitle": "Thank you, it’s confirmed",
+    "grantedBody": "The account {email} now has full access to Studia.",
+    "invalidTitle": "This link no longer works",
+    "invalidBody": "It expired after 7 days, was replaced by a newer request, or is incomplete. The student can send a new request from their space.",
+    "rateLimited": "Too many attempts from this connection. Try again in a few minutes.",
+    "generic": "The confirmation didn’t go through. Try again in a moment.",
+    "retry": "Try again"
   }
 }

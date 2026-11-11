@@ -16,17 +16,26 @@ async function entries(): Promise<OutboxEntry[]> {
     .map((line) => JSON.parse(line) as OutboxEntry);
 }
 
-/** Dernier lien magique envoyé à `email`, comme l'élève le trouverait dans sa boîte. */
-export async function magicLinkFor(email: string): Promise<string> {
+async function lastLink(kind: string, email: string): Promise<string> {
   let url: string | undefined;
   await expect
     .poll(
       async () => {
-        url = (await entries()).findLast((e) => e.kind === "magic_link" && e.to === email)?.url;
+        url = (await entries()).findLast((e) => e.kind === kind && e.to === email)?.url;
         return url;
       },
-      { message: `lien magique pour ${email}` },
+      { message: `${kind} pour ${email}` },
     )
     .toBeTruthy();
   return url as string;
+}
+
+/** Dernier lien magique envoyé à `email`, comme l'élève le trouverait dans sa boîte. */
+export function magicLinkFor(email: string): Promise<string> {
+  return lastLink("magic_link", email);
+}
+
+/** Dernier lien de consentement envoyé au parent `email` (STU-064). */
+export function guardianLinkFor(email: string): Promise<string> {
+  return lastLink("guardian_consent", email);
 }

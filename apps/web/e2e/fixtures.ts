@@ -15,15 +15,23 @@ export const LOCALE_CASES = [
 export { en, fr };
 
 /**
- * Ouvre une page et attend que Vue l'ait hydratée : avant, le HTML serveur est affiché mais
- * les interactions (v-model, clics) ne sont pas encore branchées.
+ * Attend la fin de l'hydratation : avant, le HTML serveur est affiché mais les interactions
+ * (v-model, clics) ne sont pas branchées, et une saisie faite trop tôt est effacée. L'application
+ * Vue existe dès le début de l'hydratation : on attend que Nuxt l'ait terminée.
  */
+export async function waitHydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const root = document.querySelector("#__nuxt") as {
+      __vue_app__?: { $nuxt?: { isHydrating?: boolean } };
+    } | null;
+    return root?.__vue_app__?.$nuxt?.isHydrating === false;
+  });
+}
+
+/** Ouvre une page et attend qu'elle soit interactive (voir waitHydrated). */
 export async function gotoHydrated(page: Page, path: string) {
   const response = await page.goto(path);
-  await page.waitForFunction(() => {
-    const root = document.querySelector("#__nuxt") as { __vue_app__?: unknown } | null;
-    return Boolean(root?.__vue_app__);
-  });
+  await waitHydrated(page);
   return response;
 }
 
