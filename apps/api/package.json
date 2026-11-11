@@ -16,6 +16,7 @@
     "@studia/events": "workspace:*",
     "@studia/schemas": "workspace:*",
     "better-auth": "1.7.18",
+    "bullmq": "^6.7.2",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.17",
     "ioredis": "^5.11.1",

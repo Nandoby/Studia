@@ -71,6 +71,10 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
 - Sorties LLM structurées → validées par Zod avant persistance ou affichage.
 - Contenu de document = **donnée non fiable** dans les prompts (prompt injection) ; aucun outil
   à effet de bord exposé au modèle.
+- Générations (ADR-0008) : l'API crée la génération par `startGeneration` (`@studia/db`, fonction
+  SQL `studia_start_generation` : accès, solde et réservation en une transaction), met un job en
+  file et répond 202 ; le worker appelle le modèle, publie les étapes et clôt la génération
+  (`completeGeneration` / `failGeneration`, remboursement en cas d'échec). Un crédit = une génération.
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  costMicroEur,
   DEEP_DIFFICULTY_THRESHOLD,
   effortFor,
   MODELS,
@@ -53,5 +54,35 @@ describe("effortFor", () => {
     expect(effortFor("fast")).toBe("low");
     expect(effortFor("default")).toBe("medium");
     expect(effortFor("deep")).toBe("high");
+  });
+});
+
+describe("costMicroEur", () => {
+  const none = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+
+  it("vaut zéro sans jeton", () => {
+    expect(costMicroEur("default", none)).toBe(0);
+  });
+
+  it("compte entrée, sortie et cache au prix du niveau", () => {
+    // 1000 × 2 + 500 × 10 + 2000 × 0,1 + 400 × 2 × 1,25 = 8200 µ$ → 7544 µ€
+    expect(
+      costMicroEur("default", {
+        inputTokens: 1000,
+        outputTokens: 500,
+        cacheReadTokens: 2000,
+        cacheWriteTokens: 400,
+      }),
+    ).toBe(7544);
+  });
+
+  it("coûte moins cher sur le niveau rapide que sur le niveau approfondi", () => {
+    const usage = { ...none, inputTokens: 1000, outputTokens: 1000 };
+    expect(costMicroEur("fast", usage)).toBeLessThan(costMicroEur("default", usage));
+    expect(costMicroEur("default", usage)).toBeLessThan(costMicroEur("deep", usage));
+  });
+
+  it("arrondit au supérieur", () => {
+    expect(costMicroEur("fast", { ...none, inputTokens: 1 })).toBe(1);
   });
 });

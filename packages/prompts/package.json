@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.7.0",
+    "@studia/schemas": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

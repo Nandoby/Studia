@@ -11,9 +11,16 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.7.0",
+    "@studia/db": "workspace:*",
+    "@studia/events": "workspace:*",
     "@studia/prompts": "workspace:*",
     "@studia/schemas": "workspace:*",
-    "bullmq": "^6.7.2"
+    "bullmq": "^6.7.2",
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^5.11.1",
+    "postgres": "^4.1.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

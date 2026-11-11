@@ -214,6 +214,9 @@ importers:
       better-auth:
         specifier: 1.7.18
         version: 1.7.18(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(kysely@0.29.8)(postgres@4.1.0))(vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)))(vue@3.5.45(typescript@6.0.3))
+      bullmq:
+        specifier: ^6.7.2
+        version: 6.7.2(ioredis@5.11.1(supports-color@10.2.2))
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(kysely@0.29.8)(postgres@4.1.0)
@@ -294,6 +297,15 @@ importers:
 
   apps/worker:
     dependencies:
+      '@anthropic-ai/sdk':
+        specifier: ^1.7.0
+        version: 1.7.0(zod@4.6.7)
+      '@studia/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@studia/events':
+        specifier: workspace:*
+        version: link:../../packages/events
       '@studia/prompts':
         specifier: workspace:*
         version: link:../../packages/prompts
@@ -303,6 +315,18 @@ importers:
       bullmq:
         specifier: ^6.7.2
         version: 6.7.2(ioredis@5.11.1(supports-color@10.2.2))
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.10.0)(kysely@0.29.8)(postgres@4.1.0)
+      ioredis:
+        specifier: ^5.11.1
+        version: 5.11.1(supports-color@10.2.2)
+      postgres:
+        specifier: ^4.1.0
+        version: 4.1.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: ^26.6.6
@@ -384,6 +408,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.7.0
         version: 1.7.0(zod@4.6.7)
+      '@studia/schemas':
+        specifier: workspace:*
+        version: link:../schemas
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -4149,6 +4176,7 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
+    deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
   node-fetch-native@1.6.7:
     resolution: {integrity: sha512-g9yhqoedzIUm0nTnTqAQvueMPVOuIY16bqgAJJC8XOOubYFNwz6IER9qs0Gq2Xd0+CecCKFjtdDTMA4u4xG06Q==}

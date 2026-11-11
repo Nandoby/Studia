@@ -13,3 +13,9 @@ export {
   type LlmUsage,
   type MessagesApi,
 } from "./llm/client.ts";
+export {
+  SOLUTION_PROMPT,
+  SolutionStreamParser,
+  stepMarkdown,
+  type SolutionItem,
+} from "./solution.ts";
