@@ -52,6 +52,10 @@ export const generations = pgTable(
     outputTokens: integer().notNull().default(0),
     cachedTokens: integer().notNull().default(0),
     costMicroEur: bigint({ mode: "number" }).notNull().default(0),
+    /** Énoncé saisi par l'élève (génération sans document). Donnée personnelle : purgée avec le compte. */
+    input: text(),
+    /** Résultat validé par Zod (étapes de la solution…), pour le réafficher après la diffusion. */
+    output: jsonb().$type<unknown>(),
     moderationFlags: jsonb().$type<string[]>().notNull().default([]),
     error: text(),
     createdAt: timestamp(tz).notNull().defaultNow(),
@@ -66,6 +70,7 @@ export const generations = pgTable(
       "generations_usage_non_negative",
       sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.cachedTokens} >= 0 and ${t.costMicroEur} >= 0`,
     ),
+    check("generations_input_length", sql`${t.input} is null or char_length(${t.input}) <= 4000`),
     check(
       "generations_finished_after_created",
       sql`${t.finishedAt} is null or ${t.finishedAt} >= ${t.createdAt}`,

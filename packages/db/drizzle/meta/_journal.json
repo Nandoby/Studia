@@ -78,6 +78,13 @@
       "when": 1794359603766,
       "tag": "0010_consent_revocation",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794402470829,
+      "tag": "0011_generation_start",
+      "breakpoints": true
     }
   ]
 }
