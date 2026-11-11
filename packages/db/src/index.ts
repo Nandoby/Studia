@@ -8,6 +8,7 @@ export {
   GenerationStartError,
   startGeneration,
   type ClaimedGeneration,
+  type GenerationFailureRecord,
   type GenerationStartErrorCode,
   type GenerationUsage,
 } from "./generation-lifecycle.ts";

@@ -51,7 +51,8 @@ export function generationCreateRoutes(deps: GenerationCreateDeps) {
       await deps.queue.enqueue(generationId);
     } catch {
       // Sans job, la génération resterait en attente pour toujours : on la clôt et on rembourse.
-      await abandonGeneration(deps.apiDb, userId, generationId);
+      // Si la base flanche aussi, le balai des générations bloquées s'en chargera (STU-086).
+      await abandonGeneration(deps.apiDb, userId, generationId).catch(() => false);
       return c.json({ error: "queue_unavailable" }, 503);
     }
 

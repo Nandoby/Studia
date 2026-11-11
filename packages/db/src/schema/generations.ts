@@ -33,7 +33,7 @@ export const generationStatus = pgEnum("generation_status", [
 ]);
 
 /**
- * Créées par l'API après contrôle de quota et de propriété du document (rôle privilégié),
+ * Créées par la fonction studia_start_generation, appelée par l'API sous withUser (ADR-0008),
  * mises à jour par le worker. Lecture seule pour l'élève : coûts, tokens et drapeaux de
  * modération ne sont jamais modifiables par lui.
  */
@@ -66,6 +66,10 @@ export const generations = pgTable(
     index("generations_document_idx")
       .on(t.documentId)
       .where(sql`${t.documentId} is not null`),
+    // Comptage des générations en cours au démarrage (studia_start_generation).
+    index("generations_active_idx")
+      .on(t.userId)
+      .where(sql`${t.status} in ('queued', 'running')`),
     check(
       "generations_usage_non_negative",
       sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.cachedTokens} >= 0 and ${t.costMicroEur} >= 0`,

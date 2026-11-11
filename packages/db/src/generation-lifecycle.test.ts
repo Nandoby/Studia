@@ -168,6 +168,19 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
       expect(await balance(user)).toBe(FREE_CREDITS - 3);
     });
 
+    it("ne compte pas une génération restée bloquée depuis longtemps", async () => {
+      const user = await newUser();
+      const stuck = [await start(user), await start(user), await start(user)];
+      for (const id of stuck) {
+        await db
+          .update(generations)
+          .set({ createdAt: sql`now() - interval '16 minutes'` })
+          .where(eq(generations.id, id));
+      }
+
+      await expect(start(user)).resolves.toEqual(expect.any(String));
+    });
+
     it("refuse tant que l'âge n'est pas déclaré ou sans accord parental", async () => {
       const undeclared = await newUser({ ageBand: null });
       const child = await newUser({
@@ -243,6 +256,28 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
       });
       expect(await claimGeneration(db, id)).toBeNull();
       expect((await generation(id)).status).toBe("running");
+    });
+
+    it("ne prend pas la génération d'un compte supprimé", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await db
+        .update(users)
+        .set({ deletedAt: sql`now()` })
+        .where(eq(users.id, user));
+
+      expect(await claimGeneration(db, id)).toBeNull();
+    });
+
+    it("peut clore un échec sans rembourser, quand l'élève a déjà vu des étapes", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await claimGeneration(db, id);
+
+      expect(await failGeneration(db, id, { error: "truncated", refund: false })).toBe(true);
+
+      expect((await generation(id)).status).toBe("failed");
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
     });
 
     it("enregistre le résultat, les tokens et le coût ; le crédit reste dépensé", async () => {

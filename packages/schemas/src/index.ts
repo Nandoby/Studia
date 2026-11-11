@@ -77,7 +77,13 @@ export const GENERATION_INPUT_MAX = 4000;
 /** POST /v1/generations : pour l'instant, une solution pas à pas à partir d'un énoncé saisi. */
 export const CreateGenerationRequest = z.object({
   type: z.literal("solution"),
-  input: z.string().trim().min(1).max(GENERATION_INPUT_MAX),
+  // Postgres refuse l'octet nul dans un texte : on l'écarte ici plutôt que d'échouer en base.
+  input: z
+    .string()
+    .trim()
+    .min(1)
+    .max(GENERATION_INPUT_MAX)
+    .refine((s) => !s.includes("\0")),
 });
 export type CreateGenerationRequest = z.infer<typeof CreateGenerationRequest>;
 
@@ -95,9 +101,12 @@ export const SolutionStep = z.object({
 });
 export type SolutionStep = z.infer<typeof SolutionStep>;
 
+/** Au-delà, la réponse du solveur est rejetée (et sa lecture s'arrête). */
+export const SOLUTION_MAX_STEPS = 30;
+
 /** Sortie du solveur, validée avant persistance (`generations.output`) et affichage. */
 export const Solution = z.object({
-  steps: z.array(SolutionStep).min(1).max(30),
+  steps: z.array(SolutionStep).min(1).max(SOLUTION_MAX_STEPS),
   finalAnswer: z.string().trim().min(1).max(2000),
 });
 export type Solution = z.infer<typeof Solution>;

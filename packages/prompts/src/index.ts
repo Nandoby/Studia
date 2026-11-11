@@ -16,6 +16,7 @@ export {
 export {
   SOLUTION_PROMPT,
   SolutionStreamParser,
+  solutionUserMessage,
   stepMarkdown,
   type SolutionItem,
 } from "./solution.ts";

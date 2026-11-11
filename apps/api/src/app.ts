@@ -76,7 +76,14 @@ export function createApp(deps: AppDeps) {
   app.route("/v1/me", meRoutes(deps));
   app.use("/v1/guardian-consents/*", smallBody);
   app.route("/v1/guardian-consents", guardianRoutes(deps));
-  app.use("/v1/generations", smallBody);
+  // Un énoncé fait 4000 caractères au plus, soit jusqu'à 24 Ko une fois échappé en JSON.
+  app.use(
+    "/v1/generations",
+    bodyLimit({
+      maxSize: 32 * 1024,
+      onError: (c) => c.json({ error: "payload_too_large" }, 413),
+    }),
+  );
   app.route("/v1/generations", generationCreateRoutes(deps));
   app.route("/v1/generations", generationRoutes(deps));
 

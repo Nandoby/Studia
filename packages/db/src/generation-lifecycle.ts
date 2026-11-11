@@ -1,7 +1,7 @@
 import type { GenerationType } from "@studia/schemas";
 import { and, eq, sql } from "drizzle-orm";
 import { withUser, type Db } from "./client.ts";
-import { creditLedger, generations } from "./schema/index.ts";
+import { creditLedger, generations, users } from "./schema/index.ts";
 
 /**
  * Cycle de vie d'une génération (STU-023, ADR-0008).
@@ -21,10 +21,13 @@ export class GenerationStartError extends Error {
   }
 }
 
-/** Codes SQLSTATE levés par studia_start_generation (migration 0011). */
+/**
+ * Codes SQLSTATE propres à studia_start_generation (migration 0012). Aucun code standard : un
+ * « permission denied » dû à un GRANT oublié doit rester une erreur 500, pas un refus d'accès.
+ */
 const START_ERRORS: Record<string, GenerationStartErrorCode> = {
-  "42501": "access_required",
-  "23514": "invalid_input",
+  SG003: "access_required",
+  SG004: "invalid_input",
   SG001: "too_many_active",
   SG002: "insufficient_credits",
 };
@@ -89,7 +92,14 @@ export async function claimGeneration(db: Db, id: string): Promise<ClaimedGenera
   const [row] = await db
     .update(generations)
     .set({ status: "running" })
-    .where(and(eq(generations.id, id), eq(generations.status, "queued")))
+    .where(
+      and(
+        eq(generations.id, id),
+        eq(generations.status, "queued"),
+        // Compte supprimé entre la demande et le traitement : on n'appelle pas le modèle.
+        sql`not exists (select 1 from ${users} u where u.id = ${generations.userId} and u.deleted_at is not null)`,
+      ),
+    )
     .returning({
       id: generations.id,
       userId: generations.userId,
@@ -121,14 +131,23 @@ export async function completeGeneration(
   return rows.length === 1;
 }
 
+export interface GenerationFailureRecord extends Partial<GenerationUsage> {
+  error: string;
+  /**
+   * Faux quand l'élève a déjà reçu une partie de la réponse : le crédit reste dépensé, sinon
+   * une réponse volontairement cassée à la fin donnerait des solutions gratuites.
+   */
+  refund?: boolean;
+}
+
 /**
- * Échec : la génération garde ce qu'elle a coûté (tokens déjà consommés), l'élève récupère son
- * crédit. Idempotent : un second appel ne rembourse pas deux fois.
+ * Échec : la génération garde ce qu'elle a coûté (tokens déjà consommés) et, sauf `refund: false`,
+ * l'élève récupère son crédit. Idempotent : un second appel ne rembourse pas deux fois.
  */
 export async function failGeneration(
   db: Db,
   id: string,
-  failure: { error: string } & Partial<GenerationUsage>,
+  { refund = true, ...failure }: GenerationFailureRecord,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const rows = await tx
@@ -137,6 +156,7 @@ export async function failGeneration(
       .where(and(eq(generations.id, id), sql`${generations.status} in ('queued', 'running')`))
       .returning({ id: generations.id });
     if (rows.length === 0) return false;
+    if (!refund) return true;
     await tx.execute(sql`
       insert into ${creditLedger} (user_id, delta, reason, idempotency_key, generation_id)
       select l.user_id, -l.delta, 'refund', ${`refund:${id}`}, ${id}::uuid

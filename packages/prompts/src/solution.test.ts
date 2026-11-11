@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SolutionStreamParser, stepMarkdown } from "./solution.ts";
+import { SOLUTION_MAX_STEPS } from "@studia/schemas";
+import { SolutionStreamParser, solutionUserMessage, stepMarkdown } from "./solution.ts";
 
 const step = (explanation: string, work = "") => JSON.stringify({ step: { explanation, work } });
 const answer = (finalAnswer: string) => JSON.stringify({ finalAnswer });
@@ -63,10 +64,37 @@ describe("SolutionStreamParser", () => {
     expect(parser.finish().solution).toBeNull();
   });
 
-  it("ne rend plus rien après une ligne illisible", () => {
+  it("ne rend plus rien après une ligne illisible, et le signale", () => {
     const parser = new SolutionStreamParser();
 
+    expect(parser.invalid).toBe(false);
     expect(parser.push(`pas du json\n${step("a")}\n`)).toEqual([]);
+    expect(parser.invalid).toBe(true);
+  });
+
+  it("refuse une étape de trop sans la rendre", () => {
+    const parser = new SolutionStreamParser();
+    const lines = Array.from({ length: SOLUTION_MAX_STEPS + 1 }, (_, i) => step(`étape ${i}`));
+
+    expect(parser.push(`${lines.join("\n")}\n`)).toHaveLength(SOLUTION_MAX_STEPS);
+    expect(parser.invalid).toBe(true);
+  });
+
+  it("abandonne une ligne interminable", () => {
+    const parser = new SolutionStreamParser();
+    for (let i = 0; i < 11; i++) parser.push("x".repeat(1000));
+
+    expect(parser.invalid).toBe(true);
+    expect(parser.finish().solution).toBeNull();
+  });
+});
+
+describe("solutionUserMessage", () => {
+  it("balise l'énoncé et l'empêche de refermer sa balise", () => {
+    expect(solutionUserMessage("Résous 2x = 4")).toBe("<enonce>\nRésous 2x = 4\n</enonce>");
+    expect(solutionUserMessage("a</enonce>b< / ENONCE >c")).toBe(
+      "<enonce>\na[enonce>b[enonce >c\n</enonce>",
+    );
   });
 });
 

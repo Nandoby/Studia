@@ -117,6 +117,7 @@ describe.skipIf(!baseUrl)("POST /v1/generations (STU-023)", () => {
     ["un corps illisible", "{pas du json"],
     ["un énoncé vide", { type: "solution", input: "   " }],
     ["un énoncé trop long", { type: "solution", input: "x".repeat(4001) }],
+    ["un énoncé avec un octet nul", { type: "solution", input: "a\u0000b" }],
     ["un type pas encore proposé", { type: "quiz", input: "x" }],
     ["un champ manquant", { input: "x" }],
   ])("refuse %s sans rien créer", async (_name, body) => {
