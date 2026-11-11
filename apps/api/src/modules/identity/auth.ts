@@ -78,8 +78,8 @@ export function createBetterAuth({ config, authDb, mailer }: AuthDeps) {
       magicLink({
         expiresIn: 60 * 10,
         storeToken: "hashed",
-        // Par IP : 5 demandes de lien toutes les 10 minutes.
-        rateLimit: { window: 60 * 10, max: 5 },
+        // Par IP : 5 demandes de lien toutes les 10 minutes (plus seulement en test E2E).
+        rateLimit: { window: 60 * 10, max: config.auth.magicLinkRateMax },
         sendMagicLink: ({ email, url }) => mailer.sendMagicLink({ to: email, url }),
       }),
     ],

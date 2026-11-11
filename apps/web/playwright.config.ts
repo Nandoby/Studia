@@ -17,6 +17,7 @@ const isCI = Boolean(process.env.CI);
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
+  globalTeardown: "./e2e/global-teardown.ts",
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
@@ -51,6 +52,8 @@ export default defineConfig({
         BETTER_AUTH_URL: baseURL,
         TRUSTED_PROXIES: "127.0.0.1,::1",
         MAIL_OUTBOX_FILE: OUTBOX_FILE,
+        // Demande et ouverture d'un lien comptent toutes deux : 5 ne suffit pas à la suite E2E.
+        E2E_MAGIC_LINK_RATE_MAX: "100",
       },
     },
     {

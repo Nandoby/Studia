@@ -92,6 +92,45 @@ describe("loadConfig", () => {
     ).toThrow(/MAIL_OUTBOX_FILE/);
   });
 
+  it("garde 5 liens magiques par IP, sauf réglage explicite en test E2E", () => {
+    expect(loadConfig({ ...base, NODE_ENV: "development" }).auth.magicLinkRateMax).toBe(5);
+    expect(
+      loadConfig({
+        ...base,
+        NODE_ENV: "test",
+        WEB_ORIGIN: "http://127.0.0.1:3300",
+        BETTER_AUTH_URL: "http://127.0.0.1:3300",
+        E2E_MAGIC_LINK_RATE_MAX: "100",
+      }).auth.magicLinkRateMax,
+    ).toBe(100);
+  });
+
+  it("refuse E2E_MAGIC_LINK_RATE_MAX en test si le site n'est pas local", () => {
+    expect(() =>
+      loadConfig({
+        ...base,
+        NODE_ENV: "test",
+        WEB_ORIGIN: "https://app.studia.test",
+        BETTER_AUTH_URL: "https://app.studia.test",
+        E2E_MAGIC_LINK_RATE_MAX: "100",
+      }),
+    ).toThrow(/E2E_MAGIC_LINK_RATE_MAX/);
+  });
+
+  it("refuse E2E_MAGIC_LINK_RATE_MAX hors des tests", () => {
+    for (const NODE_ENV of ["development", "production"]) {
+      expect(() =>
+        loadConfig({
+          ...base,
+          NODE_ENV,
+          WEB_ORIGIN: "https://app.studia.test",
+          BETTER_AUTH_URL: "https://app.studia.test",
+          E2E_MAGIC_LINK_RATE_MAX: "100",
+        }),
+      ).toThrow(/E2E_MAGIC_LINK_RATE_MAX/);
+    }
+  });
+
   it("découpe la liste des proxys de confiance", () => {
     expect(
       loadConfig({ ...base, TRUSTED_PROXIES: "10.0.0.1, 10.1.0.0/16," }).auth.trustedProxies,

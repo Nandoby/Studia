@@ -4,6 +4,8 @@ import { z } from "zod";
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 const origin = z.url({ protocol: /^https?$/ }).transform((u) => new URL(u).origin);
 
 const EnvSchema = z
@@ -38,6 +40,11 @@ const EnvSchema = z
     ),
     /** Dev et tests E2E : emails écrits dans ce fichier (JSON par ligne) au lieu de la console. */
     MAIL_OUTBOX_FILE: optional(z.string().min(1)),
+    /**
+     * Tests E2E uniquement : plafond des liens magiques par IP et par 10 minutes (5 sinon).
+     * Tous les tests partent de 127.0.0.1 ; refusé hors NODE_ENV=test.
+     */
+    E2E_MAGIC_LINK_RATE_MAX: optional(z.coerce.number().int().min(1).max(1000)),
   })
   .superRefine((env, ctx) => {
     if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
@@ -45,6 +52,19 @@ const EnvSchema = z
         code: "custom",
         path: ["GOOGLE_CLIENT_SECRET"],
         message: "GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET vont ensemble",
+      });
+    }
+    // Double garde : un déploiement lancé par erreur en NODE_ENV=test ne lève pas la limite
+    // pour autant, car son site n'est pas servi en local.
+    const local = (url: string) => LOOPBACK_HOSTS.has(new URL(url).hostname);
+    if (
+      env.E2E_MAGIC_LINK_RATE_MAX !== undefined &&
+      (env.NODE_ENV !== "test" || !local(env.WEB_ORIGIN) || !local(env.BETTER_AUTH_URL))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["E2E_MAGIC_LINK_RATE_MAX"],
+        message: "E2E_MAGIC_LINK_RATE_MAX réservé aux tests locaux (NODE_ENV=test, site en local)",
       });
     }
     if (env.NODE_ENV === "production") {
@@ -72,6 +92,8 @@ export interface ApiConfig {
     secret: string;
     google: { clientId: string; clientSecret: string } | null;
     trustedProxies: string[];
+    /** Liens magiques par IP et par 10 minutes (ADR-0004). */
+    magicLinkRateMax: number;
   };
   database: { apiUrl: string; authUrl: string };
   /** Boîte d'envoi de test (hors production), sinon null. */
@@ -96,6 +118,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
           ? { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET }
           : null,
       trustedProxies: e.TRUSTED_PROXIES ?? [],
+      magicLinkRateMax: e.E2E_MAGIC_LINK_RATE_MAX ?? 5,
     },
     database: { apiUrl: e.API_DATABASE_URL, authUrl: e.AUTH_DATABASE_URL },
     mailOutboxFile: e.MAIL_OUTBOX_FILE ?? null,

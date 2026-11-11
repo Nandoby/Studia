@@ -25,7 +25,8 @@ test("connexion par lien magique, espace, puis déconnexion", async ({ page }) =
   // L'élève ouvre le lien reçu : session posée sur le domaine du site (relais, ADR-0007).
   await page.goto(await magicLinkFor(email));
   await expect(page).toHaveURL(pathIs("/espace"));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.auth.space.title);
+  // Nouveau compte : l'espace commence par la déclaration d'âge (STU-064).
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.auth.age.title);
   await expect(page.getByText(email)).toBeVisible();
   await expectNoA11yViolations(page);
 

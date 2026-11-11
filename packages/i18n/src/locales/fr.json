@@ -198,7 +198,69 @@
       "title": "Ton espace",
       "signedInAs": "Adresse de connexion : {email}",
       "signOut": "Se déconnecter",
-      "signOutError": "La déconnexion a échoué. Réessaie dans un instant."
+      "signOutError": "La déconnexion a échoué. Réessaie dans un instant.",
+      "ready": "Ton compte est prêt."
+    },
+    "age": {
+      "title": "Ta date de naissance",
+      "lead": "Le mois et l’année suffisent. Avant 15 ans, on demandera aussi l’accord d’un parent.",
+      "legend": "Date de naissance",
+      "month": "Mois",
+      "year": "Année",
+      "choose": "Choisis",
+      "note": "Vérifie bien : tu ne pourras pas la modifier ensuite.",
+      "submit": "Valider",
+      "invalid": "Cette date n’est pas possible. Vérifie le mois et l’année.",
+      "generic": "L’enregistrement a échoué. Réessaie dans un instant.",
+      "missingMonth": "Choisis le mois.",
+      "missingYear": "Choisis l’année.",
+      "reviewTitle": "Ta date de naissance : {date}",
+      "reviewQuestion": "C’est bien ça ? Tu ne pourras pas la modifier ensuite.",
+      "reviewConfirm": "Oui, valider",
+      "reviewEdit": "Modifier"
+    },
+    "guardian": {
+      "title": "L’accord d’un parent",
+      "lead": "Comme tu as moins de 15 ans, la loi veut l’accord d’un parent avant que tu déposes tes cours. On lui envoie un email, il n’a qu’à confirmer.",
+      "emailLabel": "Adresse email de ton parent",
+      "hint": "Celle d’un parent ou d’un adulte responsable de toi, pas la tienne.",
+      "submit": "Envoyer la demande",
+      "invalidEmail": "Vérifie l’adresse email de ton parent : elle n’a pas l’air complète.",
+      "isStudent": "C’est ton adresse : il faut celle d’un parent.",
+      "rateLimited": "Trop de demandes aujourd’hui. Réessaie demain, ou demande à ton parent de regarder ses emails.",
+      "generic": "La demande n’a pas pu partir. Réessaie dans un instant.",
+      "meanwhile": "En attendant, ton compte est limité : tu ne peux pas encore déposer de cours."
+    },
+    "waiting": {
+      "title": "On attend ton parent",
+      "body": "On a envoyé un email à ton parent. Dès qu’il confirme, tout Studia s’ouvre pour toi.",
+      "hint": "Le lien est valable 7 jours. Rien reçu ? Demande-lui de regarder dans ses courriers indésirables.",
+      "check": "Vérifier maintenant",
+      "stillPending": "Pas encore de confirmation. Réessaie quand ton parent aura cliqué sur le lien.",
+      "change": "Renvoyer ou changer d’adresse",
+      "sent": "C’est envoyé : ton parent a reçu un nouvel email.",
+      "checkFailed": "La vérification a échoué. Réessaie dans un instant."
     }
+  },
+  "consent": {
+    "metaTitle": "Accord parental",
+    "title": "Accord parental",
+    "checking": "Vérification du lien…",
+    "noscript": "Si rien ne se passe, JavaScript est peut-être désactivé : cette page en a besoin pour vérifier le lien reçu par email.",
+    "request": "L’élève dont l’adresse est {email} demande l’accord d’un parent pour utiliser Studia.",
+    "why": "En France, avant 15 ans, l’accord d’un parent est nécessaire pour utiliser un service en ligne qui traite des données personnelles.",
+    "listTitle": "Ce que cet accord permet",
+    "item1": "Déposer des cours et des exercices, et en tirer des explications pas à pas, des fiches, des cartes et des quiz.",
+    "item2": "Les données sont hébergées dans l’Union européenne, sans publicité ni revente.",
+    "item3": "Les devoirs ne servent jamais à entraîner une IA.",
+    "confirm": "Donner mon accord",
+    "ignore": "Demande inattendue ? Il suffit d’ignorer ce message : sans accord, le compte reste limité.",
+    "grantedTitle": "Merci, c’est confirmé",
+    "grantedBody": "Le compte {email} a maintenant accès à tout Studia.",
+    "invalidTitle": "Ce lien ne fonctionne plus",
+    "invalidBody": "Il a expiré au bout de 7 jours, a été remplacé par une demande plus récente, ou il est incomplet. L’élève peut envoyer une nouvelle demande depuis son espace.",
+    "rateLimited": "Trop de tentatives depuis cette connexion. Réessayer dans quelques minutes.",
+    "generic": "La confirmation n’a pas abouti. Réessayer dans un instant.",
+    "retry": "Réessayer"
   }
 }

@@ -51,7 +51,13 @@ describe.skipIf(!baseUrl)("âge et consentement parental (STU-012)", () => {
       config: {
         env: "test",
         webOrigin: WEB,
-        auth: { baseUrl: API, secret: "s".repeat(40), google: null, trustedProxies: [] },
+        auth: {
+          baseUrl: API,
+          secret: "s".repeat(40),
+          google: null,
+          trustedProxies: [],
+          magicLinkRateMax: 5,
+        },
       },
       authDb: authPool.db,
       mailer,
