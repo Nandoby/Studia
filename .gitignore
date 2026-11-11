@@ -28,3 +28,6 @@ test-results/
 playwright-report/
 .e2e/
 .taste-skill/
+
+# Emails de développement (MAIL_OUTBOX_FILE) : liens de connexion, jamais versionnés
+.dev-outbox.jsonl
