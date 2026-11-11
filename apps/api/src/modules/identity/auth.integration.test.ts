@@ -62,6 +62,7 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
       apiDb: apiPool.db,
       consent,
       events: createMemoryEventBus(),
+      queue: { enqueue: async () => {} },
       clientIp: () => ip,
     });
   }, 60_000);

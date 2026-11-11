@@ -29,6 +29,7 @@ function makeApp(auth: Partial<AuthService> = {}) {
       webOrigin: WEB,
     }),
     events: createMemoryEventBus(),
+    queue: { enqueue: async () => {} },
     clientIp: () => "203.0.113.7",
   });
   return { app, auth: fullAuth };

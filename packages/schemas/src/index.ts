@@ -71,6 +71,46 @@ export type ApiError = z.infer<typeof ApiError>;
 export const GenerationType = z.enum(["solution", "tutor", "notes", "deck", "quiz", "summary"]);
 export type GenerationType = z.infer<typeof GenerationType>;
 
+/** Longueur maximale d'un énoncé saisi (même borne que la contrainte en base). */
+export const GENERATION_INPUT_MAX = 4000;
+
+/** POST /v1/generations : pour l'instant, une solution pas à pas à partir d'un énoncé saisi. */
+export const CreateGenerationRequest = z.object({
+  type: z.literal("solution"),
+  // Postgres refuse l'octet nul dans un texte : on l'écarte ici plutôt que d'échouer en base.
+  input: z
+    .string()
+    .trim()
+    .min(1)
+    .max(GENERATION_INPUT_MAX)
+    .refine((s) => !s.includes("\0")),
+});
+export type CreateGenerationRequest = z.infer<typeof CreateGenerationRequest>;
+
+export const CreateGenerationResponse = z.object({
+  generationId: z.uuid(),
+  /** Chemin du flux SSE à ouvrir pour suivre la génération. */
+  streamUrl: z.string().startsWith("/v1/generations/"),
+});
+export type CreateGenerationResponse = z.infer<typeof CreateGenerationResponse>;
+
+/** Une étape de la solution : ce qu'on fait et pourquoi, puis le calcul (Markdown + LaTeX). */
+export const SolutionStep = z.object({
+  explanation: z.string().trim().min(1).max(4000),
+  work: z.string().trim().max(4000).default(""),
+});
+export type SolutionStep = z.infer<typeof SolutionStep>;
+
+/** Au-delà, la réponse du solveur est rejetée (et sa lecture s'arrête). */
+export const SOLUTION_MAX_STEPS = 30;
+
+/** Sortie du solveur, validée avant persistance (`generations.output`) et affichage. */
+export const Solution = z.object({
+  steps: z.array(SolutionStep).min(1).max(SOLUTION_MAX_STEPS),
+  finalAnswer: z.string().trim().min(1).max(2000),
+});
+export type Solution = z.infer<typeof Solution>;
+
 /** Événements diffusés sur GET /v1/generations/:id/stream (SSE). */
 export const SseEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status"), status: z.enum(["queued", "running"]) }),
@@ -79,6 +119,8 @@ export const SseEvent = z.discriminatedUnion("type", [
     type: z.literal("step"),
     index: z.number().int().nonnegative(),
     markdown: z.string(),
+    /** « answer » : la réponse finale, envoyée après la dernière étape. */
+    kind: z.enum(["step", "answer"]).default("step"),
   }),
   z.object({
     type: z.literal("artifact"),

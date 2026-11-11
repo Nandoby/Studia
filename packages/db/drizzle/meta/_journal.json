@@ -78,6 +78,27 @@
       "when": 1794359603766,
       "tag": "0010_consent_revocation",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794402470829,
+      "tag": "0011_generation_start",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794403080089,
+      "tag": "0012_generation_start_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1794420902501,
+      "tag": "0013_credit_monthly_reset",
+      "breakpoints": true
     }
   ]
 }

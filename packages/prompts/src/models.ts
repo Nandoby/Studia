@@ -57,3 +57,36 @@ export function effortFor(tier: ModelTier): Effort {
   if (tier === "fast") return "low";
   return tier === "deep" ? "high" : "medium";
 }
+
+/**
+ * Prix publics d'Anthropic en dollars par million de jetons (relevé du 2026-11-11). Sert au
+ * suivi interne du coût d'une génération, pas à la facturation : à revoir avec les prix Bedrock.
+ */
+const USD_PER_MTOK: Record<ModelTier, { input: number; output: number; cacheRead: number }> = {
+  fast: { input: 0.1, output: 0.5, cacheRead: 0.01 },
+  default: { input: 2, output: 10, cacheRead: 0.1 },
+  deep: { input: 4, output: 20, cacheRead: 0.2 },
+};
+/** Écriture en cache : 1,25 fois le prix d'entrée. */
+const CACHE_WRITE_FACTOR = 1.25;
+/** Taux de change fixe, suffisant pour un ordre de grandeur. */
+const EUR_PER_USD = 0.92;
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+/** Coût estimé d'un appel, en millionièmes d'euro (arrondi au supérieur). */
+export function costMicroEur(tier: ModelTier, usage: TokenUsage): number {
+  const price = USD_PER_MTOK[tier];
+  const usd =
+    usage.inputTokens * price.input +
+    usage.outputTokens * price.output +
+    usage.cacheReadTokens * price.cacheRead +
+    usage.cacheWriteTokens * price.input * CACHE_WRITE_FACTOR;
+  // jetons × ($ / million de jetons) = millionièmes de dollar.
+  return Math.ceil(usd * EUR_PER_USD);
+}

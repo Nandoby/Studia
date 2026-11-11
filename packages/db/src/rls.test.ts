@@ -88,7 +88,7 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
       text: "Un atome est constitué d'un noyau et d'électrons.",
       embedding: Array.from({ length: EMBEDDING_DIMENSIONS }, () => 0.01),
     });
-    await db.insert(plans).values({ code: "free", monthlyCredits: 50 });
+    // L'offre gratuite existe déjà : elle est créée par la migration 0011.
     await db.insert(creditLedger).values({
       userId: alice,
       delta: 50,

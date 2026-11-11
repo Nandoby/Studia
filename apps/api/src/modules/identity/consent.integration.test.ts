@@ -77,6 +77,7 @@ describe.skipIf(!baseUrl)("âge et consentement parental (STU-012)", () => {
       apiDb,
       consent,
       events: createMemoryEventBus(),
+      queue: { enqueue: async () => {} },
       clientIp: () => ip,
     });
 

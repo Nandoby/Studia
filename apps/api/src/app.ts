@@ -11,6 +11,10 @@ import pkg from "../package.json" with { type: "json" };
 import type { AuthService } from "./modules/identity/auth.ts";
 import type { ConsentService } from "./modules/identity/consent.ts";
 import { guardianRoutes, meRoutes } from "./modules/identity/routes.ts";
+import {
+  generationCreateRoutes,
+  type GenerationQueue,
+} from "./modules/platform/generation-create.ts";
 import { generationRoutes } from "./modules/platform/generation-stream.ts";
 
 export const API_VERSION = pkg.version;
@@ -24,6 +28,8 @@ export interface AppDeps {
   consent: ConsentService;
   /** Événements des générations, produits par le worker et diffusés en SSE. */
   events: GenerationEventBus;
+  /** File des générations, traitée par le worker. */
+  queue: GenerationQueue;
   /** Déclenché à l'arrêt de l'API : ferme les flux SSE ouverts. */
   shutdown?: AbortSignal;
   /** Adresse IP de la socket cliente (absente dans les tests sans serveur). */
@@ -70,6 +76,15 @@ export function createApp(deps: AppDeps) {
   app.route("/v1/me", meRoutes(deps));
   app.use("/v1/guardian-consents/*", smallBody);
   app.route("/v1/guardian-consents", guardianRoutes(deps));
+  // Un énoncé fait 4000 caractères au plus, soit jusqu'à 24 Ko une fois échappé en JSON.
+  app.use(
+    "/v1/generations",
+    bodyLimit({
+      maxSize: 32 * 1024,
+      onError: (c) => c.json({ error: "payload_too_large" }, 413),
+    }),
+  );
+  app.route("/v1/generations", generationCreateRoutes(deps));
   app.route("/v1/generations", generationRoutes(deps));
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));

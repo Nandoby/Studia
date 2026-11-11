@@ -33,6 +33,8 @@ export const ledgerReason = pgEnum("ledger_reason", [
   "reservation",
   "adjustment",
   "refund",
+  // Remise à zéro mensuelle : les crédits non utilisés du mois précédent sont retirés.
+  "expiry",
 ]);
 
 export const plans = pgTable(
@@ -101,6 +103,8 @@ export const creditLedger = pgTable(
     unique("credit_ledger_idempotency_key_unique").on(t.idempotencyKey),
     check("credit_ledger_delta_non_zero", sql`${t.delta} <> 0`),
     index("credit_ledger_user_created_idx").on(t.userId, t.createdAt),
+    // Le solde (somme des delta) se lit dans l'index, sans visiter la table.
+    index("credit_ledger_user_delta_idx").on(t.userId, t.delta),
     index("credit_ledger_generation_idx")
       .on(t.generationId)
       .where(sql`${t.generationId} is not null`),

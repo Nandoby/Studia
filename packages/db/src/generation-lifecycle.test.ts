@@ -1,0 +1,351 @@
+import { randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDb, withUser, type Db } from "./client.ts";
+import {
+  abandonGeneration,
+  claimGeneration,
+  completeGeneration,
+  failGeneration,
+  GenerationStartError,
+  startGeneration,
+} from "./generation-lifecycle.ts";
+import { creditLedger, generations, plans, subscriptions, users } from "./schema/index.ts";
+import { createTestDatabase, type TestDatabase } from "./testing.ts";
+
+try {
+  process.loadEnvFile(new URL("../../../.env", import.meta.url));
+} catch {
+  // Pas de .env : on s'appuie sur l'environnement (CI).
+}
+const baseUrl = process.env.DATABASE_URL;
+
+const FREE_CREDITS = 30;
+const usage = { model: "m", inputTokens: 100, outputTokens: 40, cachedTokens: 10, costMicroEur: 7 };
+
+describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
+  let testDb: TestDatabase;
+  let owner: ReturnType<typeof createDb>;
+  let api: ReturnType<typeof createDb>;
+  let db: Db;
+  let apiDb: Db;
+
+  async function newUser(values: Partial<typeof users.$inferInsert> = {}): Promise<string> {
+    const id = randomUUID();
+    await db.insert(users).values({ id, email: `${id}@example.test`, ageBand: "adult", ...values });
+    return id;
+  }
+
+  const balance = async (userId: string) => {
+    const [row] = await db
+      .select({ total: sql<number>`coalesce(sum(${creditLedger.delta}), 0)::int` })
+      .from(creditLedger)
+      .where(eq(creditLedger.userId, userId));
+    return row?.total ?? 0;
+  };
+
+  const ledger = (userId: string) =>
+    db
+      .select({ delta: creditLedger.delta, reason: creditLedger.reason })
+      .from(creditLedger)
+      .where(eq(creditLedger.userId, userId))
+      .orderBy(creditLedger.id);
+
+  const generation = async (id: string) => {
+    const [row] = await db.select().from(generations).where(eq(generations.id, id));
+    if (!row) throw new Error("génération introuvable");
+    return row;
+  };
+
+  const start = (userId: string, input = "Résous 3x + 5 = 20") =>
+    startGeneration(apiDb, userId, { type: "solution", input });
+
+  const refusal = async (p: Promise<unknown>) => {
+    const err = await p.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GenerationStartError);
+    return (err as GenerationStartError).code;
+  };
+
+  /** Ramène le solde d'un élève à `credits` (rôle propriétaire, comme le ferait le billing). */
+  async function setBalance(userId: string, credits: number) {
+    const delta = credits - (await balance(userId));
+    if (delta !== 0) {
+      await db.insert(creditLedger).values({
+        userId,
+        delta,
+        reason: "adjustment",
+        idempotencyKey: `test:${randomUUID()}`,
+      });
+    }
+  }
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase(baseUrl as string);
+    owner = createDb(testDb.ownerUrl, { max: 2 });
+    api = createDb(testDb.urlAs("studia_api"), { max: 4 });
+    db = owner.db;
+    apiDb = api.db;
+  }, 60_000);
+
+  afterAll(async () => {
+    await owner?.close();
+    await api?.close();
+    await testDb?.drop();
+  });
+
+  describe("démarrage", () => {
+    it("crée la génération, accorde les crédits du mois et en réserve un", async () => {
+      const user = await newUser();
+
+      const id = await start(user);
+
+      expect(await generation(id)).toMatchObject({
+        userId: user,
+        type: "solution",
+        status: "queued",
+        input: "Résous 3x + 5 = 20",
+      });
+      expect(await ledger(user)).toEqual([
+        { delta: FREE_CREDITS, reason: "monthly_grant" },
+        { delta: -1, reason: "reservation" },
+      ]);
+    });
+
+    it("n'accorde les crédits du mois qu'une fois", async () => {
+      const user = await newUser();
+      const first = await start(user);
+      await failGeneration(db, first, { error: "test" });
+      await start(user);
+
+      const grants = (await ledger(user)).filter((l) => l.reason === "monthly_grant");
+      expect(grants).toHaveLength(1);
+    });
+
+    it("remet le solde à zéro avant d'accorder les crédits d'un nouveau mois", async () => {
+      const user = await newUser();
+      await setBalance(user, 12); // reste du mois précédent
+
+      await start(user);
+
+      expect(await ledger(user)).toEqual([
+        { delta: 12, reason: "adjustment" },
+        { delta: -12, reason: "expiry" },
+        { delta: FREE_CREDITS, reason: "monthly_grant" },
+        { delta: -1, reason: "reservation" },
+      ]);
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("ne retire rien en cours de mois", async () => {
+      const user = await newUser();
+      await start(user);
+      await start(user);
+
+      expect((await ledger(user)).filter((l) => l.reason === "expiry")).toHaveLength(0);
+      expect(await balance(user)).toBe(FREE_CREDITS - 2);
+    });
+
+    it("accorde les crédits de l'abonnement actif plutôt que ceux de l'offre gratuite", async () => {
+      const user = await newUser();
+      const [plus] = await db
+        .insert(plans)
+        .values({ code: "plus", monthlyCredits: 500 })
+        .returning({ id: plans.id });
+      await db
+        .insert(subscriptions)
+        .values({ userId: user, planId: plus?.id as string, status: "active" });
+
+      await start(user);
+
+      expect(await balance(user)).toBe(499);
+    });
+
+    it("refuse sans crédit, sans créer de génération", async () => {
+      const user = await newUser();
+      await failGeneration(db, await start(user), { error: "test" });
+      await setBalance(user, 0);
+
+      expect(await refusal(start(user))).toBe("insufficient_credits");
+      expect(await balance(user)).toBe(0);
+      const rows = await db.select().from(generations).where(eq(generations.userId, user));
+      expect(rows).toHaveLength(1);
+    });
+
+    it("ne dépense pas deux fois le dernier crédit sous des demandes simultanées", async () => {
+      const user = await newUser();
+      await failGeneration(db, await start(user), { error: "test" });
+      await setBalance(user, 1);
+
+      const results = await Promise.allSettled([start(user), start(user), start(user)]);
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(await balance(user)).toBe(0);
+    });
+
+    it("limite les générations en cours par élève", async () => {
+      const user = await newUser();
+      await start(user);
+      await start(user);
+      await start(user);
+
+      expect(await refusal(start(user))).toBe("too_many_active");
+      expect(await balance(user)).toBe(FREE_CREDITS - 3);
+    });
+
+    it("ne compte pas une génération restée bloquée depuis longtemps", async () => {
+      const user = await newUser();
+      const stuck = [await start(user), await start(user), await start(user)];
+      for (const id of stuck) {
+        await db
+          .update(generations)
+          .set({ createdAt: sql`now() - interval '16 minutes'` })
+          .where(eq(generations.id, id));
+      }
+
+      await expect(start(user)).resolves.toEqual(expect.any(String));
+    });
+
+    it("refuse tant que l'âge n'est pas déclaré ou sans accord parental", async () => {
+      const undeclared = await newUser({ ageBand: null });
+      const child = await newUser({
+        ageBand: "u15",
+        birthYear: new Date().getUTCFullYear() - 12,
+        birthMonth: 1,
+      });
+
+      expect(await refusal(start(undeclared))).toBe("access_required");
+      expect(await refusal(start(child))).toBe("access_required");
+      expect(await balance(child)).toBe(0);
+    });
+
+    it("refuse un énoncé vide ou trop long", async () => {
+      const user = await newUser();
+
+      expect(await refusal(start(user, "   "))).toBe("invalid_input");
+      expect(await refusal(start(user, "x".repeat(4001)))).toBe("invalid_input");
+    });
+
+    it("n'agit que pour l'utilisateur courant et jamais hors withUser", async () => {
+      const outside = await apiDb
+        .execute(sql`select studia_start_generation('solution', 'x')`)
+        .catch((e: { cause?: { message?: string } }) => e.cause?.message ?? "erreur");
+      expect(outside).toMatch(/permission denied/);
+
+      const user = await newUser();
+      const other = await newUser();
+      const id = await start(user);
+      const seen = await withUser(apiDb, other, (tx) =>
+        tx.select().from(generations).where(eq(generations.id, id)),
+      );
+      expect(seen).toEqual([]);
+    });
+  });
+
+  describe("abandon par l'API", () => {
+    it("passe la génération en échec et rend le crédit, une seule fois", async () => {
+      const user = await newUser();
+      const id = await start(user);
+
+      expect(await abandonGeneration(apiDb, user, id)).toBe(true);
+      expect(await abandonGeneration(apiDb, user, id)).toBe(false);
+
+      expect(await generation(id)).toMatchObject({ status: "failed", error: "enqueue_failed" });
+      expect(await balance(user)).toBe(FREE_CREDITS);
+    });
+
+    it("ne touche ni à la génération d'un autre ni à une génération déjà prise", async () => {
+      const user = await newUser();
+      const other = await newUser();
+      const theirs = await start(other);
+      const running = await start(user);
+      await claimGeneration(db, running);
+
+      expect(await abandonGeneration(apiDb, user, theirs)).toBe(false);
+      expect(await abandonGeneration(apiDb, user, running)).toBe(false);
+      expect((await generation(theirs)).status).toBe("queued");
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+  });
+
+  describe("worker", () => {
+    it("ne prend une génération qu'une fois", async () => {
+      const user = await newUser();
+      const id = await start(user);
+
+      expect(await claimGeneration(db, id)).toEqual({
+        id,
+        userId: user,
+        type: "solution",
+        input: "Résous 3x + 5 = 20",
+      });
+      expect(await claimGeneration(db, id)).toBeNull();
+      expect((await generation(id)).status).toBe("running");
+    });
+
+    it("ne prend pas la génération d'un compte supprimé", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await db
+        .update(users)
+        .set({ deletedAt: sql`now()` })
+        .where(eq(users.id, user));
+
+      expect(await claimGeneration(db, id)).toBeNull();
+    });
+
+    it("peut clore un échec sans rembourser, quand l'élève a déjà vu des étapes", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await claimGeneration(db, id);
+
+      expect(await failGeneration(db, id, { error: "truncated", refund: false })).toBe(true);
+
+      expect((await generation(id)).status).toBe("failed");
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("enregistre le résultat, les tokens et le coût ; le crédit reste dépensé", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await claimGeneration(db, id);
+
+      expect(await completeGeneration(db, id, { ...usage, output: { steps: [] } })).toBe(true);
+
+      const row = await generation(id);
+      expect(row).toMatchObject({ ...usage, status: "succeeded", output: { steps: [] } });
+      expect(row.finishedAt).toBeInstanceOf(Date);
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("rembourse en cas d'échec, sans doublon, en gardant le coût réel", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await claimGeneration(db, id);
+
+      expect(await failGeneration(db, id, { error: "llm_unavailable", ...usage })).toBe(true);
+      expect(await failGeneration(db, id, { error: "llm_unavailable" })).toBe(false);
+
+      expect(await generation(id)).toMatchObject({
+        status: "failed",
+        error: "llm_unavailable",
+        costMicroEur: 7,
+      });
+      expect(await ledger(user)).toEqual([
+        { delta: FREE_CREDITS, reason: "monthly_grant" },
+        { delta: -1, reason: "reservation" },
+        { delta: 1, reason: "refund" },
+      ]);
+    });
+
+    it("ne termine ni ne rembourse une génération déjà terminée", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await claimGeneration(db, id);
+      await completeGeneration(db, id, { ...usage, output: {} });
+
+      expect(await failGeneration(db, id, { error: "tard" })).toBe(false);
+      expect(await completeGeneration(db, id, { ...usage, output: {} })).toBe(false);
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+  });
+});

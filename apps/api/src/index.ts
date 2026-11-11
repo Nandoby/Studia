@@ -1,7 +1,8 @@
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { createDb } from "@studia/db";
-import { createRedisEventBus } from "@studia/events";
+import { createRedisEventBus, GENERATE_QUEUE, type GenerateJob } from "@studia/events";
+import { Queue } from "bullmq";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { createAuthService } from "./modules/identity/auth.ts";
@@ -17,6 +18,12 @@ const apiPool = createDb(config.database.apiUrl);
 const authPool = createDb(config.database.authUrl, { max: 5 });
 
 const events = createRedisEventBus(config.redisUrl);
+// Un job par génération, sans rejeu : le worker clôt lui-même une génération en échec.
+const generateQueue = new Queue<GenerateJob>(GENERATE_QUEUE, {
+  connection: { url: config.redisUrl, enableOfflineQueue: false },
+  defaultJobOptions: { attempts: 1, removeOnComplete: 1000, removeOnFail: 1000 },
+});
+generateQueue.on("error", () => {});
 // Les flux SSE restent ouverts longtemps : sans les fermer, l'arrêt propre attendrait leur fin.
 const stopping = new AbortController();
 
@@ -34,6 +41,11 @@ const app = createApp({
   apiDb: apiPool.db,
   consent,
   events,
+  queue: {
+    enqueue: async (generationId) => {
+      await generateQueue.add("generate", { generationId }, { jobId: generationId });
+    },
+  },
   shutdown: stopping.signal,
   clientIp: (c) => getConnInfo(c).remote.address,
 });
@@ -44,7 +56,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
 
 const shutdown = createShutdown({
   server,
-  resources: [apiPool.close, authPool.close, events.close],
+  resources: [apiPool.close, authPool.close, events.close, () => generateQueue.close()],
 });
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => {
