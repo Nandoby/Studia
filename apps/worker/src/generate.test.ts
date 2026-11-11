@@ -97,9 +97,9 @@ describe("processGeneration", () => {
 
     expect(events).toEqual([
       { type: "status", status: "running" },
-      { type: "step", index: 0, markdown: "On isole x\n\n$3x = 15$", kind: "step" },
-      { type: "step", index: 1, markdown: "On divise par 3", kind: "step" },
-      { type: "step", index: 2, markdown: "x = 5", kind: "answer" },
+      { type: "step", index: 0, markdown: "On isole x", work: "$3x = 15$", kind: "step" },
+      { type: "step", index: 1, markdown: "On divise par 3", work: "", kind: "step" },
+      { type: "step", index: 2, markdown: "x = 5", work: "", kind: "answer" },
       { type: "usage", inputTokens: 1000, outputTokens: 500, cachedTokens: 2000 },
       { type: "done" },
     ]);

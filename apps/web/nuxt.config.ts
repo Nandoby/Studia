@@ -19,6 +19,8 @@ export default defineNuxtConfig({
   routeRules: {
     "/espace": { headers: { "cache-control": "private, no-store" } },
     "/en/espace": { headers: { "cache-control": "private, no-store" } },
+    "/exercice": { headers: { "cache-control": "private, no-store" } },
+    "/en/exercice": { headers: { "cache-control": "private, no-store" } },
     "/connexion": { headers: { "cache-control": "private, no-store" } },
     "/en/connexion": { headers: { "cache-control": "private, no-store" } },
   },

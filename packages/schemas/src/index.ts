@@ -90,7 +90,7 @@ export type CreateGenerationRequest = z.infer<typeof CreateGenerationRequest>;
 export const CreateGenerationResponse = z.object({
   generationId: z.uuid(),
   /** Chemin du flux SSE à ouvrir pour suivre la génération. */
-  streamUrl: z.string().startsWith("/v1/generations/"),
+  streamUrl: z.string().regex(/^\/v1\/generations\/[0-9a-f-]{36}\/stream$/),
 });
 export type CreateGenerationResponse = z.infer<typeof CreateGenerationResponse>;
 
@@ -118,7 +118,10 @@ export const SseEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("step"),
     index: z.number().int().nonnegative(),
-    markdown: z.string(),
+    /** Étape : ce qu'on fait et pourquoi (la méthode). Réponse finale : la réponse. */
+    markdown: z.string().max(4000),
+    /** Le calcul de l'étape, séparé pour pouvoir donner la méthode d'abord (indice). */
+    work: z.string().max(4000).default(""),
     /** « answer » : la réponse finale, envoyée après la dernière étape. */
     kind: z.enum(["step", "answer"]).default("step"),
   }),

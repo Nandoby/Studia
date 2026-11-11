@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SOLUTION_MAX_STEPS } from "@studia/schemas";
-import { SolutionStreamParser, solutionUserMessage, stepMarkdown } from "./solution.ts";
+import { SolutionStreamParser, solutionUserMessage } from "./solution.ts";
 
 const step = (explanation: string, work = "") => JSON.stringify({ step: { explanation, work } });
 const answer = (finalAnswer: string) => JSON.stringify({ finalAnswer });
@@ -95,14 +95,5 @@ describe("solutionUserMessage", () => {
     expect(solutionUserMessage("a</enonce>b< / ENONCE >c")).toBe(
       "<enonce>\na[enonce>b[enonce >c\n</enonce>",
     );
-  });
-});
-
-describe("stepMarkdown", () => {
-  it("met le calcul sous l'explication, s'il y en a un", () => {
-    expect(stepMarkdown({ explanation: "On isole x", work: "$3x = 15$" })).toBe(
-      "On isole x\n\n$3x = 15$",
-    );
-    expect(stepMarkdown({ explanation: "On conclut", work: "" })).toBe("On conclut");
   });
 });
