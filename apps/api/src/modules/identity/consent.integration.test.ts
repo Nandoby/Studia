@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createDb, documents, eq, guardianConsents, users, withUser } from "@studia/db";
+import { createMemoryEventBus } from "@studia/events";
 import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
 import { GuardianConsentStatus, GuardianRevocationStatus, MeResponse } from "@studia/schemas";
 import { Hono } from "hono";
@@ -70,7 +71,14 @@ describe.skipIf(!baseUrl)("âge et consentement parental (STU-012)", () => {
       mailer,
     });
     const consent = createConsentService({ authDb: authPool.db, mailer, webOrigin: WEB });
-    app = createApp({ webOrigin: WEB, auth, apiDb, consent, clientIp: () => ip });
+    app = createApp({
+      webOrigin: WEB,
+      auth,
+      apiDb,
+      consent,
+      events: createMemoryEventBus(),
+      clientIp: () => ip,
+    });
 
     // Route d'étude factice : ce que feront dépôt et historique.
     study = new Hono<AuthedEnv>();

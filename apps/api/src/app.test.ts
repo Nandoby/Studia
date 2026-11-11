@@ -1,4 +1,5 @@
 import { createDb } from "@studia/db";
+import { createMemoryEventBus } from "@studia/events";
 import { ApiError, HealthResponse } from "@studia/schemas";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import pkg from "../package.json" with { type: "json" };
@@ -27,6 +28,7 @@ function makeApp(auth: Partial<AuthService> = {}) {
       mailer: createConsoleMailer(() => {}),
       webOrigin: WEB,
     }),
+    events: createMemoryEventBus(),
     clientIp: () => "203.0.113.7",
   });
   return { app, auth: fullAuth };

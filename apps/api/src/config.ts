@@ -24,6 +24,8 @@ const EnvSchema = z
     BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET : 32 caractères minimum"),
     API_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     AUTH_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    /** Redis ou Valkey : mémoire tampon des générations en cours (reprise SSE). */
+    REDIS_URL: optional(z.url({ protocol: /^rediss?$/ })),
     GOOGLE_CLIENT_ID: optional(z.string().min(1)),
     GOOGLE_CLIENT_SECRET: optional(z.string().min(1)),
     /** Proxys de confiance (IP ou CIDR, séparés par des virgules) devant l'API. */
@@ -73,6 +75,13 @@ const EnvSchema = z
           ctx.addIssue({ code: "custom", path: [key], message: "HTTPS obligatoire en production" });
         }
       }
+      if (!env.REDIS_URL) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["REDIS_URL"],
+          message: "REDIS_URL obligatoire en production",
+        });
+      }
       if (env.MAIL_OUTBOX_FILE) {
         ctx.addIssue({
           code: "custom",
@@ -96,6 +105,8 @@ export interface ApiConfig {
     magicLinkRateMax: number;
   };
   database: { apiUrl: string; authUrl: string };
+  /** Hors production, Valkey local de `pnpm db:up` par défaut. */
+  redisUrl: string;
   /** Boîte d'envoi de test (hors production), sinon null. */
   mailOutboxFile: string | null;
 }
@@ -121,6 +132,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       magicLinkRateMax: e.E2E_MAGIC_LINK_RATE_MAX ?? 5,
     },
     database: { apiUrl: e.API_DATABASE_URL, authUrl: e.AUTH_DATABASE_URL },
+    redisUrl: e.REDIS_URL ?? "redis://127.0.0.1:63790",
     mailOutboxFile: e.MAIL_OUTBOX_FILE ?? null,
   };
 }

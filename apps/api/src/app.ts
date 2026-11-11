@@ -1,4 +1,5 @@
 import type { Db } from "@studia/db";
+import type { GenerationEventBus } from "@studia/events";
 import { HealthResponse } from "@studia/schemas";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -10,6 +11,7 @@ import pkg from "../package.json" with { type: "json" };
 import type { AuthService } from "./modules/identity/auth.ts";
 import type { ConsentService } from "./modules/identity/consent.ts";
 import { guardianRoutes, meRoutes } from "./modules/identity/routes.ts";
+import { generationRoutes } from "./modules/platform/generation-stream.ts";
 
 export const API_VERSION = pkg.version;
 
@@ -20,6 +22,10 @@ export interface AppDeps {
   apiDb: Db;
   /** Déclaration d'âge et consentement parental (connexion studia_auth). */
   consent: ConsentService;
+  /** Événements des générations, produits par le worker et diffusés en SSE. */
+  events: GenerationEventBus;
+  /** Déclenché à l'arrêt de l'API : ferme les flux SSE ouverts. */
+  shutdown?: AbortSignal;
   /** Adresse IP de la socket cliente (absente dans les tests sans serveur). */
   clientIp?: (c: Context) => string | undefined;
 }
@@ -64,6 +70,7 @@ export function createApp(deps: AppDeps) {
   app.route("/v1/me", meRoutes(deps));
   app.use("/v1/guardian-consents/*", smallBody);
   app.route("/v1/guardian-consents", guardianRoutes(deps));
+  app.route("/v1/generations", generationRoutes(deps));
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((err, c) => {

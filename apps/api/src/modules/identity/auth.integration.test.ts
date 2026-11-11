@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createDb, eq, users } from "@studia/db";
+import { createMemoryEventBus } from "@studia/events";
 import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
 import { MeResponse } from "@studia/schemas";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -55,7 +56,14 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
       mailer: silentMailer,
       webOrigin: WEB,
     });
-    app = createApp({ webOrigin: WEB, auth, apiDb: apiPool.db, consent, clientIp: () => ip });
+    app = createApp({
+      webOrigin: WEB,
+      auth,
+      apiDb: apiPool.db,
+      consent,
+      events: createMemoryEventBus(),
+      clientIp: () => ip,
+    });
   }, 60_000);
 
   afterAll(async () => {
