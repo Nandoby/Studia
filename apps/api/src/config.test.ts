@@ -59,8 +59,27 @@ describe("loadConfig", () => {
       NODE_ENV: "production",
       WEB_ORIGIN: "https://app.studia.test",
       BETTER_AUTH_URL: "https://api.studia.test",
+      REDIS_URL: "rediss://cache.studia.test:6379",
     });
     expect(cfg.env).toBe("production");
+  });
+
+  it("utilise le Valkey local par défaut, mais exige REDIS_URL en production", () => {
+    expect(loadConfig({ ...base, REDIS_URL: "" }).redisUrl).toBe("redis://127.0.0.1:63790");
+    expect(loadConfig({ ...base, REDIS_URL: "redis://cache:6379" }).redisUrl).toBe(
+      "redis://cache:6379",
+    );
+    expect(() => loadConfig({ ...base, REDIS_URL: "http://cache:6379" })).toThrow(
+      /Configuration invalide/,
+    );
+    expect(() =>
+      loadConfig({
+        ...base,
+        NODE_ENV: "production",
+        WEB_ORIGIN: "https://app.studia.test",
+        BETTER_AUTH_URL: "https://api.studia.test",
+      }),
+    ).toThrow(/REDIS_URL obligatoire/);
   });
 
   it("exige NODE_ENV (pas de bascule silencieuse en développement)", () => {

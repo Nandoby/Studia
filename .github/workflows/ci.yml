@@ -20,6 +20,7 @@ jobs:
     env:
       TURBO_TELEMETRY_DISABLED: "1"
       DATABASE_URL: postgres://studia:studia@localhost:5432/studia
+      REDIS_URL: redis://localhost:6379
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -31,6 +32,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U studia -d studia"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30

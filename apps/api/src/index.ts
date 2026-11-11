@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { createDb } from "@studia/db";
+import { createRedisEventBus } from "@studia/events";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { createAuthService } from "./modules/identity/auth.ts";
@@ -15,6 +16,10 @@ const config = loadConfig();
 const apiPool = createDb(config.database.apiUrl);
 const authPool = createDb(config.database.authUrl, { max: 5 });
 
+const events = createRedisEventBus(config.redisUrl);
+// Les flux SSE restent ouverts longtemps : sans les fermer, l'arrêt propre attendrait leur fin.
+const stopping = new AbortController();
+
 const mailer = createMailer(config);
 const auth = createAuthService({ config, authDb: authPool.db, mailer });
 const consent = createConsentService({
@@ -28,6 +33,8 @@ const app = createApp({
   auth,
   apiDb: apiPool.db,
   consent,
+  events,
+  shutdown: stopping.signal,
   clientIp: (c) => getConnInfo(c).remote.address,
 });
 
@@ -35,7 +42,13 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`API Studia prête sur http://localhost:${info.port}`);
 });
 
-const shutdown = createShutdown({ server, resources: [apiPool.close, authPool.close] });
+const shutdown = createShutdown({
+  server,
+  resources: [apiPool.close, authPool.close, events.close],
+});
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
-  process.once(signal, () => void shutdown(signal));
+  process.once(signal, () => {
+    stopping.abort();
+    void shutdown(signal);
+  });
 }

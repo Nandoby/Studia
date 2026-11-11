@@ -51,6 +51,7 @@ apps/api         Hono (auth, quotas, billing, SSE gateway, modules métier)
 apps/worker      BullMQ TS (ingest.*, generate.*, retention-purge, cost-ledger)
 apps/worker-py   Parsing PDF/PPTX
 packages/schemas Zod partagés (contrats API, sorties LLM)
+packages/events  Événements des générations (tampon Redis/Valkey, reprise SSE)
 packages/prompts Prompts versionnés + évals
 packages/fsrs    Planification des révisions
 packages/ui      Design system Studia
@@ -73,7 +74,10 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via
-  `Last-Event-ID`.
+  `Last-Event-ID`. Le worker publie dans `@studia/events` (`GenerationEventBus`), l'API diffuse
+  sur `GET /v1/generations/:id/stream` ; jamais d'appel au modèle depuis l'API.
+- Une dépendance npm d'un package `@studia/*` utilisé par l'API ou le worker doit aussi figurer
+  dans le `package.json` de l'app (bundle tsdown, ADR-0003).
 
 ### Base de données (`packages/db`, Drizzle)
 
