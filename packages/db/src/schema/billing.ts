@@ -33,6 +33,8 @@ export const ledgerReason = pgEnum("ledger_reason", [
   "reservation",
   "adjustment",
   "refund",
+  // Remise à zéro mensuelle : les crédits non utilisés du mois précédent sont retirés.
+  "expiry",
 ]);
 
 export const plans = pgTable(

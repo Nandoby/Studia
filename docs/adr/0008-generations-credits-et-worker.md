@@ -52,8 +52,12 @@ Le modèle n'est pas un paramètre : il est choisi par le worker (routeur de `pa
   énoncé conçu pour casser la fin de la réponse (ligne en trop, réponse tronquée) donnerait des
   solutions gratuites. Le worker arrête aussi la lecture dès que la réponse devient
   inexploitable, pour ne pas payer la suite.
-- Offre gratuite : **30 crédits par mois**, accordés à la première génération du mois. Valeur de
-  départ, à revoir avec l'ADR sur l'offre (abonnement famille, essai gratuit).
+- Offre gratuite : **30 crédits par mois**, accordés à la première génération du mois (valeur
+  confirmée le 2026-11-11).
+- **Remise à zéro mensuelle** (décision du 2026-11-11) : les crédits non utilisés ne se cumulent
+  pas. À la première génération d'un mois, le solde restant est retiré (motif `expiry`, clé
+  `expire:<élève>:<AAAA-MM>`) avant l'octroi du mois. Le ledger reste append-only. Limite connue :
+  un remboursement qui arrive après le changement de mois s'ajoute au nouveau solde (un crédit).
 
 ### Solveur : une ligne JSON par étape
 

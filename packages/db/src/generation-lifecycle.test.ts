@@ -121,6 +121,30 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
       expect(grants).toHaveLength(1);
     });
 
+    it("remet le solde à zéro avant d'accorder les crédits d'un nouveau mois", async () => {
+      const user = await newUser();
+      await setBalance(user, 12); // reste du mois précédent
+
+      await start(user);
+
+      expect(await ledger(user)).toEqual([
+        { delta: 12, reason: "adjustment" },
+        { delta: -12, reason: "expiry" },
+        { delta: FREE_CREDITS, reason: "monthly_grant" },
+        { delta: -1, reason: "reservation" },
+      ]);
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("ne retire rien en cours de mois", async () => {
+      const user = await newUser();
+      await start(user);
+      await start(user);
+
+      expect((await ledger(user)).filter((l) => l.reason === "expiry")).toHaveLength(0);
+      expect(await balance(user)).toBe(FREE_CREDITS - 2);
+    });
+
     it("accorde les crédits de l'abonnement actif plutôt que ceux de l'offre gratuite", async () => {
       const user = await newUser();
       const [plus] = await db
