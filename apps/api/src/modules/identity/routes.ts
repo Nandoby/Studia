@@ -147,5 +147,26 @@ export function guardianRoutes(deps: Pick<IdentityRoutesDeps, "consent" | "clien
     }
   });
 
+  // Retrait par le tuteur (STU-062) : même forme, même limite par IP, jeton dédié.
+  routes.post("/revocation/lookup", async (c) => {
+    const body = await parseBody(c, GuardianTokenRequest);
+    if (!body) return c.json({ error: "invalid_token" }, 404);
+    try {
+      return c.json(await consent.revocationLookup(body.token));
+    } catch (err) {
+      return consentError(c, err);
+    }
+  });
+
+  routes.post("/revocation/confirm", async (c) => {
+    const body = await parseBody(c, GuardianTokenRequest);
+    if (!body) return c.json({ error: "invalid_token" }, 404);
+    try {
+      return c.json(await consent.revoke(body.token));
+    } catch (err) {
+      return consentError(c, err);
+    }
+  });
+
   return routes;
 }

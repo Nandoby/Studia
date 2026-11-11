@@ -121,6 +121,11 @@ export const guardianConsents = pgTable(
     revokedAt: timestamp(tz),
     /** Empreinte de la preuve (horodatage + jeton de double opt-in), pas la preuve elle-même. */
     evidenceHash: text(),
+    /**
+     * SHA-256 du jeton de retrait (STU-062), posé à la confirmation et envoyé au tuteur dans
+     * l'email qui la confirme. Sans expiration : le retrait doit rester aussi simple que l'octroi.
+     */
+    revokeTokenHash: text().unique(),
   },
   (t) => [
     index("guardian_consents_user_idx").on(t.userId),

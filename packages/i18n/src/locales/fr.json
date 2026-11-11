@@ -262,5 +262,19 @@
     "rateLimited": "Trop de tentatives depuis cette connexion. Réessayer dans quelques minutes.",
     "generic": "La confirmation n’a pas abouti. Réessayer dans un instant.",
     "retry": "Réessayer"
+  },
+  "revoke": {
+    "metaTitle": "Retrait de l’accord parental",
+    "title": "Retrait de l’accord parental",
+    "active": "L’accord parental donné pour le compte {email} est actif.",
+    "effectsTitle": "Ce que le retrait change",
+    "effect1": "Le compte est limité tout de suite : plus de dépôt de cours, plus d’accès aux fiches, cartes et quiz.",
+    "effect2": "L’élève voit que l’accord d’un parent est de nouveau nécessaire.",
+    "effect3": "Un nouvel accord reste possible plus tard, si l’élève en refait la demande.",
+    "confirm": "Retirer mon accord",
+    "revokedTitle": "L’accord est retiré",
+    "revokedBody": "Le compte {email} est de nouveau limité. Ce lien reste valable pour vérifier l’état de l’accord.",
+    "invalidTitle": "Ce lien ne fonctionne pas",
+    "invalidBody": "Il est incomplet ou ne correspond à aucun accord. Utiliser le lien de l’email qui a confirmé l’accord."
   }
 }

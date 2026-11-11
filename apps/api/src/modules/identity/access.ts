@@ -1,5 +1,6 @@
 import { eq, guardianConsents, sql, users, withUser, type Db } from "@studia/db";
 import type { MeResponse } from "@studia/schemas";
+import { currentAgeBand } from "./age.ts";
 import { createMiddleware } from "hono/factory";
 import type { AuthedEnv } from "./session.ts";
 
@@ -22,6 +23,8 @@ export async function loadAccess(apiDb: Db, userId: string): Promise<UserAccess 
     const [user] = await tx
       .select({
         ageBand: users.ageBand,
+        birthYear: users.birthYear,
+        birthMonth: users.birthMonth,
         full: sql<boolean>`studia_current_user_has_full_access()`,
       })
       .from(users)
@@ -37,8 +40,10 @@ export async function loadAccess(apiDb: Db, userId: string): Promise<UserAccess 
       .from(guardianConsents)
       .where(eq(guardianConsents.userId, userId));
 
+    // Âge du jour (STU-062) : à 15 ans, le consentement n'est plus requis.
+    const ageBand = currentAgeBand(user, new Date());
     let guardianConsent: GuardianConsentState = "not_required";
-    if (user.ageBand === "u15") {
+    if (ageBand === "u15") {
       const now = Date.now();
       if (consents.some((c) => c.grantedAt && !c.revokedAt)) guardianConsent = "granted";
       else if (
@@ -48,8 +53,8 @@ export async function loadAccess(apiDb: Db, userId: string): Promise<UserAccess 
       else guardianConsent = "missing";
     }
 
-    const access: Access = user.ageBand === null ? "onboarding" : user.full ? "full" : "restricted";
-    return { ageBand: user.ageBand, access, guardianConsent };
+    const access: Access = ageBand === null ? "onboarding" : user.full ? "full" : "restricted";
+    return { ageBand, access, guardianConsent };
   });
 }
 

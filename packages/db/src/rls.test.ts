@@ -550,7 +550,7 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
 
     async function grant(consentId: string) {
       await auth`update guardian_consents set granted_at = now(), evidence_hash = 'h',
-                 token_hash = null where id = ${consentId}`;
+                 revoke_token_hash = ${randomUUID()}, token_hash = null where id = ${consentId}`;
     }
 
     function insertDocumentAs(userId: string) {
@@ -643,6 +643,43 @@ describe.skipIf(!baseUrl)("schéma et RLS sur un Postgres réel", () => {
       expect(
         await pgError(auth`update guardian_consents set revoked_at = null where id = ${ok}`),
       ).toMatch(/retiré/);
+    });
+
+    it("retrait (STU-062) : jeton de retrait exigé et gelé, horodatage imposé par la base", async () => {
+      const id = await freshUser();
+      const pending = await pendingConsent(id);
+      expect(
+        await pgError(
+          auth`update guardian_consents set granted_at = now(), evidence_hash = 'h'
+               where id = ${pending}`,
+        ),
+      ).toMatch(/jeton de retrait absent/);
+      await grant(pending);
+      expect(
+        await pgError(
+          auth`update guardian_consents set revoke_token_hash = 'autre' where id = ${pending}`,
+        ),
+      ).toMatch(/preuve non modifiable/);
+      // Un retrait antidaté prend l'heure de la base.
+      await auth`update guardian_consents set revoked_at = now() - interval '30 days'
+                 where id = ${pending}`;
+      const [row] = await auth<{ late: boolean }[]>`
+        select revoked_at > now() - interval '1 minute' as late from guardian_consents
+        where id = ${pending}`;
+      expect(row?.late).toBe(true);
+    });
+
+    it("donne l'accès complet à 15 ans d'après la date de naissance, même déclarée « u15 »", async () => {
+      const id = await freshUser();
+      await auth`update users set birth_year = 2014, birth_month = 3, age_band = 'u15'
+                 where id = ${id}`;
+      expect(await pgError(insertDocumentAs(id))).toMatch(/row-level security/);
+      // Le temps passe (simulé par le propriétaire) : 16 ans aujourd'hui, tranche inchangée.
+      await db
+        .update(users)
+        .set({ birthYear: new Date().getUTCFullYear() - 16, birthMonth: 1 })
+        .where(eq(users.id, id));
+      expect(await pgError(insertDocumentAs(id))).toBeNull();
     });
 
     it("refuse une demande pour un élève supprimé, antidatée ou trop longue", async () => {

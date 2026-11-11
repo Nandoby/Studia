@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, count, eq, gt, guardianConsents, isNull, sql, users, type Db } from "@studia/db";
-import type { GuardianConsentStatus } from "@studia/schemas";
-import { ageBandFor, type AgeBand, type BirthMonth } from "./age.ts";
+import type { GuardianConsentStatus, GuardianRevocationStatus } from "@studia/schemas";
+import { ageBandFor, currentAgeBand, type AgeBand, type BirthMonth } from "./age.ts";
 import type { Mailer } from "./mailer.ts";
 import { hitRateLimit, type RateLimitRule } from "./rate-limit.ts";
 
@@ -89,6 +89,21 @@ export function createConsentService({
     return row;
   }
 
+  /** Consentement donné désigné par un jeton de retrait (sans expiration), retiré ou non. */
+  async function findByRevokeToken(revokeToken: string) {
+    const [row] = await authDb
+      .select({
+        id: guardianConsents.id,
+        revokedAt: guardianConsents.revokedAt,
+        studentEmail: users.email,
+      })
+      .from(guardianConsents)
+      .innerJoin(users, eq(users.id, guardianConsents.userId))
+      .where(eq(guardianConsents.revokeTokenHash, sha256(revokeToken)));
+    if (!row) throw new ConsentError("invalid_token");
+    return row;
+  }
+
   return {
     /** Limitation de débit des routes du module (par IP), partagée entre instances. */
     allow(key: string, rule: RateLimitRule): Promise<boolean> {
@@ -126,10 +141,18 @@ export function createConsentService({
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`consent:${userId}`}))`);
 
         const [student] = await tx
-          .select({ email: users.email, ageBand: users.ageBand })
+          .select({
+            email: users.email,
+            ageBand: users.ageBand,
+            birthYear: users.birthYear,
+            birthMonth: users.birthMonth,
+          })
           .from(users)
           .where(eq(users.id, userId));
-        if (!student || student.ageBand !== "u15") throw new ConsentError("consent_not_required");
+        // Âge du jour, pas la tranche déclarée : à 15 ans, plus de consentement (STU-062).
+        if (!student || currentAgeBand(student, now()) !== "u15") {
+          throw new ConsentError("consent_not_required");
+        }
         if (canonicalMailbox(student.email) === canonicalMailbox(guardianEmail)) {
           throw new ConsentError("guardian_is_student");
         }
@@ -226,25 +249,76 @@ export function createConsentService({
           grantedAt: grantedAt.toISOString(),
         }),
       );
-      // Mêmes conditions que la lecture : une demande remplacée ou expirée entre-temps
-      // n'est pas confirmée (et le trigger guardian_consents_guard le refuserait aussi).
+      // Jeton de retrait (STU-062) : posé avec la preuve, envoyé au tuteur dans la confirmation.
+      // L'email part avant le commit : s'il échoue, rien n'est confirmé et le tuteur réessaie.
+      const revokeToken = randomBytes(32).toString("base64url");
+      const confirmed = await authDb.transaction(async (tx) => {
+        // Mêmes conditions que la lecture : une demande remplacée ou expirée entre-temps
+        // n'est pas confirmée (et le trigger guardian_consents_guard le refuserait aussi).
+        const updated = await tx
+          .update(guardianConsents)
+          .set({ grantedAt, evidenceHash, revokeTokenHash: sha256(revokeToken) })
+          .where(
+            and(
+              eq(guardianConsents.id, row.id),
+              eq(guardianConsents.tokenHash, sha256(token)),
+              isNull(guardianConsents.grantedAt),
+              isNull(guardianConsents.revokedAt),
+              gt(guardianConsents.expiresAt, sql`now()`),
+            ),
+          )
+          .returning({ id: guardianConsents.id });
+        if (updated.length === 0) return false;
+        await mailer.sendGuardianConsentGranted({
+          to: row.guardianEmail,
+          revokeUrl: `${webOrigin}/retrait-consentement#token=${revokeToken}`,
+          studentEmail: row.studentEmail,
+        });
+        return true;
+      });
+      if (confirmed) return result;
+      // Course avec une autre confirmation : seul l'état final compte.
+      const again = await findByToken(token);
+      if (again.grantedAt) return result;
+      throw new ConsentError("invalid_token");
+    },
+
+    /** Ce que voit le tuteur avant de retirer son accord (lien de l'email de confirmation). */
+    async revocationLookup(revokeToken: string): Promise<GuardianRevocationStatus> {
+      const row = await findByRevokeToken(revokeToken);
+      return {
+        status: row.revokedAt ? "revoked" : "active",
+        studentEmail: maskEmail(row.studentEmail),
+      };
+    },
+
+    /**
+     * Retrait par le tuteur, aussi simple que l'octroi (RGPD art. 7.3) : effet immédiat, l'élève
+     * repasse en mode restreint. Définitif pour ce consentement (trigger) ; un nouvel accord
+     * passe par une nouvelle demande. Horodaté par la base. Un second clic ne change rien.
+     */
+    async revoke(revokeToken: string): Promise<GuardianRevocationStatus> {
+      const row = await findByRevokeToken(revokeToken);
+      const result: GuardianRevocationStatus = {
+        status: "revoked",
+        studentEmail: maskEmail(row.studentEmail),
+      };
+      if (row.revokedAt) return result;
       const updated = await authDb
         .update(guardianConsents)
-        .set({ grantedAt, evidenceHash })
+        .set({ revokedAt: sql`now()` })
         .where(
           and(
             eq(guardianConsents.id, row.id),
-            eq(guardianConsents.tokenHash, sha256(token)),
-            isNull(guardianConsents.grantedAt),
+            eq(guardianConsents.revokeTokenHash, sha256(revokeToken)),
             isNull(guardianConsents.revokedAt),
-            gt(guardianConsents.expiresAt, sql`now()`),
           ),
         )
         .returning({ id: guardianConsents.id });
       if (updated.length > 0) return result;
-      // Course avec une autre confirmation : seul l'état final compte.
-      const again = await findByToken(token);
-      if (again.grantedAt) return result;
+      // Course avec un autre retrait : seul l'état final compte.
+      const again = await findByRevokeToken(revokeToken);
+      if (again.revokedAt) return result;
       throw new ConsentError("invalid_token");
     },
   };

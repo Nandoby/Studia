@@ -51,6 +51,39 @@ d'âge (ADR-0004). Le front n'existe pas encore (STU-013, STU-014) : ce ticket c
 habituel pour un service grand public ; un contrôle plus fort (paiement, pièce d'identité) serait
 disproportionné ici. À revoir avec l'avis juridique (STU-006).
 
+### Retrait par le tuteur et passage à 15 ans (STU-062, 2026-11-11)
+
+- À la confirmation, un **jeton de retrait** (256 bits, empreinte SHA-256 dans
+  `revoke_token_hash`) est posé avec la preuve, dans la même transaction que l'envoi au tuteur
+  d'un email de confirmation contenant le lien permanent `WEB_ORIGIN/retrait-consentement#token=…`
+  (échec d'envoi : rien n'est confirmé). Le lien n'expire pas : le retrait doit rester aussi
+  simple que l'octroi (RGPD art. 7.3).
+- Routes publiques `POST /v1/guardian-consents/revocation/lookup` puis `/revocation/confirm`
+  (même limite par IP, même 404 pour tout jeton invalide) ; la page affiche l'état, et ne retire
+  qu'au clic. Un second retrait renvoie le même état. Effet immédiat : l'élève repasse en mode
+  restreint ; un nouvel accord passe par une nouvelle demande.
+- Trigger `guardian_consents_guard` : jeton de retrait exigé pour confirmer, interdit sur une
+  demande en attente, gelé ensuite ; seul `revoked_at` peut encore changer, une fois, horodaté
+  par la base (`now()` imposé) ; un retrait est définitif. L'élève (`studia_app`) n'a aucun droit
+  d'écriture sur `guardian_consents`.
+- **Passage à 15 ans** : l'accès suit l'**âge du jour** calculé depuis la date de naissance
+  (`studia_age_band(…, now())` dans `studia_current_user_has_full_access`, `currentAgeBand` côté
+  API), plus la tranche figée à la déclaration. À 15 ans, le consentement n'est plus requis, sans
+  tâche planifiée ni réécriture de la déclaration ; `age_band` reste la tranche déclarée (sans
+  date de naissance, elle fait foi).
+- **Ordre envoi / enregistrement** : l'email de confirmation (avec le lien de retrait) part
+  dans la transaction, avant le commit. Un accord n'existe donc jamais sans moyen de retrait.
+  Contrepartie assumée : si le commit échoue après l'envoi, le tuteur reçoit un email pour un
+  accord non enregistré (lien de retrait sans effet) ; il recommence depuis le lien de demande.
+  L'envoi devra avoir un délai court pour ne pas tenir la transaction (fournisseur, STU-058).
+- Un jeton de retrait inconnu renvoie 404 ; un jeton valide déjà utilisé renvoie l'état
+  « retiré », utile au tuteur. Sans incidence : 256 bits et limite par IP.
+- Accords donnés avant la migration 0010 : sans jeton de retrait, et le trigger interdit d'en
+  poser un après coup. Aucun en production (phase 0) ; le cas échéant, retrait par le support
+  (rôle propriétaire).
+- Données déjà déposées après un retrait : conservées mais inaccessibles (mode restreint) en
+  attendant l'avis juridique (STU-006) et les durées de conservation (STU-063).
+
 ### Niveaux d'accès
 
 `GET /v1/me` renvoie `access` :
@@ -79,7 +112,5 @@ Les générations étant créées par le serveur (rôle propriétaire), leur gar
 - En production, l'envoi au tuteur dépend du fournisseur d'email UE (STU-058).
 - Les triggers supposent que le module identity se connecte directement en `studia_auth`
   (`current_user`) ; ne pas faire ces écritures depuis une fonction `SECURITY DEFINER`.
-- **Avant la mise en production** (STU-062, STU-063) : retrait du consentement par le tuteur
-  aussi simple que son octroi (RGPD art. 7.3), recalcul de la tranche au passage à 15 ans,
-  durées de conservation (demandes non confirmées, comptes restreints) et mentions d'information
+- **Avant la mise en production** (STU-063) : durées de conservation (demandes non confirmées, comptes restreints) et mentions d'information
   dans l'email au tuteur (responsable de traitement, finalité, droit de retrait).
