@@ -36,11 +36,6 @@ const AnswerLine = z.object({ finalAnswer: Solution.shape.finalAnswer });
 export type SolutionItem =
   { kind: "step"; index: number; step: SolutionStep } | { kind: "answer"; finalAnswer: string };
 
-/** Texte affiché pour une étape : l'explication, puis le calcul s'il y en a un. */
-export function stepMarkdown(step: SolutionStep): string {
-  return step.work ? `${step.explanation}\n\n${step.work}` : step.explanation;
-}
-
 /**
  * Lit la réponse du solveur au fil de l'eau. `push` renvoie les éléments complets depuis le
  * dernier appel ; `finish` valide l'ensemble et renvoie la solution, ou null si la réponse

@@ -199,7 +199,8 @@
       "signedInAs": "Sign-in address: {email}",
       "signOut": "Sign out",
       "signOutError": "Sign-out failed. Try again in a moment.",
-      "ready": "Your account is ready."
+      "ready": "Your account is ready.",
+      "solve": "Explain an exercise"
     },
     "age": {
       "title": "Your date of birth",
@@ -276,5 +277,31 @@
     "revokedBody": "The account {email} is limited again. This link stays valid to check the consent status.",
     "invalidTitle": "This link doesn’t work",
     "invalidBody": "It is incomplete or doesn’t match any consent. Use the link from the email that confirmed the consent."
+  },
+  "solver": {
+    "metaTitle": "Explain an exercise",
+    "title": "Explain an exercise to me",
+    "lead": "Type your exercise. Studia gives you the method step by step, at your own pace.",
+    "tryFirst": "Try it yourself first. If you get stuck, ask for a hint.",
+    "inputLabel": "Your exercise",
+    "inputHint": "Copy the whole exercise, with the numbers and the question.",
+    "submit": "Start the explanation",
+    "missing": "Type your exercise first.",
+    "statement": "Your exercise",
+    "step": "Step {n}",
+    "answer": "Answer",
+    "firstHint": "A hint to get started",
+    "nextHint": "A hint for what’s next",
+    "showWork": "Show the working",
+    "showAnswer": "Show the answer",
+    "writing": "Studia is writing the next step…",
+    "restart": "New exercise",
+    "finished": "Your turn: redo the exercise without looking, to check you’ve understood.",
+    "errors": {
+      "insufficient_credits": "You’ve used all your explanations for this month. They come back at the start of next month.",
+      "too_many_active": "An explanation is already running. Wait for it to finish, then try again.",
+      "generic": "The explanation couldn’t start. Try again in a moment.",
+      "interrupted": "The explanation stopped along the way. You can start your exercise again."
+    }
   }
 }

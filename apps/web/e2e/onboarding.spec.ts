@@ -1,34 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
-import { expectNoA11yViolations, fr, gotoHydrated, waitHydrated } from "./fixtures.ts";
-import { guardianLinkFor, magicLinkFor, revokeLinkFor } from "./outbox.ts";
-
-const newEmail = () => `e2e-${randomUUID()}@example.test`;
-const thisYear = new Date().getUTCFullYear();
-
-/** Connexion par lien magique, jusqu'à l'espace. */
-async function signIn(page: Page, email: string) {
-  await gotoHydrated(page, "/connexion");
-  await page.getByLabel(fr.auth.signIn.emailLabel).fill(email);
-  await page.getByRole("button", { name: fr.auth.signIn.submit }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: fr.auth.signIn.sentTitle }),
-  ).toBeVisible();
-  await page.goto(await magicLinkFor(email));
-  await expect(page).toHaveURL((url) => url.pathname === "/espace");
-  await waitHydrated(page);
-}
-
-async function declareBirth(page: Page, year: number) {
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.auth.age.title);
-  await page.getByLabel(fr.auth.age.month).selectOption("1");
-  await page.getByLabel(fr.auth.age.year).selectOption(String(year));
-  await page.getByRole("button", { name: fr.auth.age.submit }).click();
-  // Déclaration irréversible : relecture avant l'envoi (WCAG 3.3.4).
-  await expect(page.getByRole("heading", { level: 2 })).toBeFocused();
-  await expect(page.getByRole("heading", { level: 2 })).toContainText(String(year));
-  await page.getByRole("button", { name: fr.auth.age.reviewConfirm }).click();
-}
+import { expect, test } from "@playwright/test";
+import { expectNoA11yViolations, fr, gotoHydrated } from "./fixtures.ts";
+import { declareBirth, newEmail, signIn, thisYear } from "./journeys.ts";
+import { guardianLinkFor, revokeLinkFor } from "./outbox.ts";
 
 test("élève de moins de 15 ans : âge, demande au parent, accord, accès complet", async ({
   page,

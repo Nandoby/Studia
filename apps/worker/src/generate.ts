@@ -6,7 +6,6 @@ import {
   SOLUTION_PROMPT,
   SolutionStreamParser,
   solutionUserMessage,
-  stepMarkdown,
   type LlmClient,
   type LlmResult,
   type SolutionItem,
@@ -64,8 +63,14 @@ function usageOf(result: LlmResult): GenerationUsage {
 
 function eventOf(item: SolutionItem, stepCount: number): SseEvent {
   return item.kind === "step"
-    ? { type: "step", index: item.index, markdown: stepMarkdown(item.step), kind: "step" }
-    : { type: "step", index: stepCount, markdown: item.finalAnswer, kind: "answer" };
+    ? {
+        type: "step",
+        index: item.index,
+        markdown: item.step.explanation,
+        work: item.step.work,
+        kind: "step",
+      }
+    : { type: "step", index: stepCount, markdown: item.finalAnswer, work: "", kind: "answer" };
 }
 
 function toFailure(err: unknown): Failure {

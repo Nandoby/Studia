@@ -72,6 +72,18 @@ en 2,5 s, 0,00025 €. Rejoué après le balisage de l'énoncé : même ordre de
 0,00031 €) ; un énoncé qui demande de changer de format ou qui referme la balise ne fait pas
 dévier la réponse.
 
+### Affichage : la méthode d'abord
+
+L'événement `step` porte la méthode (`markdown`) et le calcul (`work`) séparément. Sur l'écran
+`/exercice`, rien n'est montré d'emblée : l'élève demande un indice (la méthode de l'étape
+suivante), puis le calcul, puis l'étape suivante ; la réponse finale ne vient qu'à la fin
+(décision du 2026-11-11). Les étapes arrivent plus vite que l'élève n'avance : la révélation est
+un état du navigateur, pas du serveur.
+
+Le texte du modèle est rendu par `UiMarkdown` (`packages/ui`) : Markdown sans HTML, sans lien ni
+image, formules KaTeX (`trust: false`), puis DOMPurify. Tout autre affichage d'un texte de modèle
+passe par ce composant.
+
 ### Données
 
 - `generations.input` : l'énoncé saisi (4000 caractères au plus). Donnée personnelle, supprimée

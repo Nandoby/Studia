@@ -199,7 +199,8 @@
       "signedInAs": "Adresse de connexion : {email}",
       "signOut": "Se déconnecter",
       "signOutError": "La déconnexion a échoué. Réessaie dans un instant.",
-      "ready": "Ton compte est prêt."
+      "ready": "Ton compte est prêt.",
+      "solve": "Expliquer un exercice"
     },
     "age": {
       "title": "Ta date de naissance",
@@ -276,5 +277,31 @@
     "revokedBody": "Le compte {email} est de nouveau limité. Ce lien reste valable pour vérifier l’état de l’accord.",
     "invalidTitle": "Ce lien ne fonctionne pas",
     "invalidBody": "Il est incomplet ou ne correspond à aucun accord. Utiliser le lien de l’email qui a confirmé l’accord."
+  },
+  "solver": {
+    "metaTitle": "Explique-moi un exercice",
+    "title": "Explique-moi un exercice",
+    "lead": "Écris ton énoncé. Studia te donne la méthode étape par étape, à ton rythme.",
+    "tryFirst": "Essaie d’abord par toi-même. Si tu bloques, demande un indice.",
+    "inputLabel": "Ton énoncé",
+    "inputHint": "Recopie l’exercice en entier, avec les nombres et la question.",
+    "submit": "Lancer l’explication",
+    "missing": "Écris d’abord ton énoncé.",
+    "statement": "Ton exercice",
+    "step": "Étape {n}",
+    "answer": "Réponse",
+    "firstHint": "Un indice pour commencer",
+    "nextHint": "Un indice pour la suite",
+    "showWork": "Voir le calcul",
+    "showAnswer": "Voir la réponse",
+    "writing": "Studia écrit la suite…",
+    "restart": "Nouvel exercice",
+    "finished": "À toi : refais l’exercice sans regarder, pour vérifier que tu as compris.",
+    "errors": {
+      "insufficient_credits": "Tu as utilisé toutes tes explications de ce mois-ci. Elles reviennent au début du mois prochain.",
+      "too_many_active": "Une explication est déjà en cours. Attends qu’elle se termine, puis réessaie.",
+      "generic": "L’explication n’a pas pu démarrer. Réessaie dans un instant.",
+      "interrupted": "L’explication s’est arrêtée en route. Tu peux relancer ton exercice."
+    }
   }
 }
