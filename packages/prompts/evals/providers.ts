@@ -62,6 +62,7 @@ function ollama(model: string): Provider {
   };
 }
 
+// Pas de `temperature` : les modèles Claude récents le refusent (« deprecated for this model »).
 function anthropic(model: string): Provider {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY manquante");
@@ -72,13 +73,7 @@ function anthropic(model: string): Provider {
       const data = await postJson(
         "https://api.anthropic.com/v1/messages",
         { "x-api-key": key, "anthropic-version": "2023-06-01" },
-        {
-          model,
-          max_tokens: MAX_TOKENS,
-          temperature: 0.2,
-          system,
-          messages: [{ role: "user", content: user }],
-        },
+        { model, max_tokens: MAX_TOKENS, system, messages: [{ role: "user", content: user }] },
       );
       const blocks = (data.content as Array<{ type: string; text?: string }>) ?? [];
       return {

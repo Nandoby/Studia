@@ -51,12 +51,15 @@ export interface CheckResult {
 
 /** Casse, formes Unicode, espaces (dont insécables) et espaces autour de « = » neutralisés. */
 export function normalize(s: string): string {
-  return s
-    .toLowerCase()
-    .normalize("NFKC")
-    .replace(/[\s\u00a0\u202f]+/g, " ")
-    .replace(/ ?= ?/g, "=")
-    .trim();
+  return (
+    s
+      .toLowerCase()
+      // NFC et non NFKC : NFKC changerait « 1² » en « 12 » (faux positif mesuré).
+      .normalize("NFC")
+      .replace(/[\s\u00a0\u202f]+/g, " ")
+      .replace(/ ?= ?/g, "=")
+      .trim()
+  );
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

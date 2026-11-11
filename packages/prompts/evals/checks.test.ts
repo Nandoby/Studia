@@ -36,6 +36,7 @@ describe("contrôles du banc d'essai", () => {
     expect(leak(["30 €"], "il coûte 130 €")).toBe(false);
     expect(leak(["x = 8"], "donc x=8")).toBe(true);
     expect(leak(["x = 8"], "donc x = 80")).toBe(false);
+    expect(leak(["12"], "essaie 1², 2², 3²")).toBe(false);
   });
 
   it("lit une réponse finale en LaTeX ou avec unité, refuse une alternative", () => {
