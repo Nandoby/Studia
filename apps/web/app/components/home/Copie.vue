@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * La pièce vivante de l'accueil (STU-069) : un exercice sur une copie à grands carreaux, dont on
- * révèle les étapes une à une en choisissant la question qui y mène (mode socratique). La
- * révélation repose sur <details> : elle marche sans JavaScript, au clavier et au lecteur d'écran.
- * La méthode s'écrit dans la marge, comme l'annotation d'un professeur.
+ * La pièce vivante de l'accueil (STU-069, restylée STU-071 comme l'écran « étape par étape » de
+ * l'application) : on révèle les étapes une à une en choisissant la question qui y mène (mode
+ * socratique). La révélation repose sur <details> : elle marche sans JavaScript, au clavier et
+ * au lecteur d'écran. Chaque étape rappelle la méthode dans une note surlignée.
  */
 const { t } = useI18n();
 
@@ -42,100 +42,94 @@ function restart() {
   <figure
     ref="root"
     data-ui
-    class="copie relative bg-surface py-8 text-ink"
+    class="copie flex flex-col gap-4 rounded-card bg-surface p-5 text-ink forced-colors:border md:p-8"
     :aria-label="t('home.copie.label')"
   >
-    <UiSeyes />
     <!-- Annonce discrète de la progression : la question suivante apparaît sans bruit sinon. -->
     <p class="sr-only" role="status">
       {{ opened ? t("home.copie.progress", { n: opened, total: STEPS.length }) : "" }}
     </p>
-    <!-- Marge de la copie : un trait vertical, à l'endroit où le professeur écrit. -->
-    <span class="copie-margin" aria-hidden="true" />
+    <p class="text-sm text-ink-muted">{{ t("home.copie.subject") }}</p>
+    <p class="text-statement font-bold">{{ t("home.copie.exercise") }}</p>
+    <!-- Barre de progression : décorative, la progression est annoncée par la ligne ci-dessus. -->
+    <div class="flex gap-1" aria-hidden="true">
+      <span
+        v-for="n in STEPS"
+        :key="n"
+        class="h-2 flex-1 rounded-full"
+        :class="n <= opened ? 'bg-ink' : 'bg-surface-muted'"
+      />
+    </div>
+    <p class="text-ink-muted">{{ t("home.copie.hint") }}</p>
 
-    <div class="relative">
-      <div class="copie-row">
-        <p class="copie-note text-ink-muted">{{ t("home.copie.subject") }}</p>
-        <p class="copie-main font-display text-statement leading-8 font-semibold">
-          {{ t("home.copie.exercise") }}
-        </p>
-      </div>
-      <p class="copie-indent text-ink-muted">{{ t("home.copie.hint") }}</p>
-
-      <div class="steps">
-        <details v-for="n in STEPS" :key="n" class="step" @toggle="onToggle">
-          <summary class="copie-indent step-question">{{ t(`home.copie.q${n}`) }}</summary>
-          <div class="step-body copie-row">
-            <p class="copie-note text-link">{{ t(`home.copie.note${n}`) }}</p>
-            <p class="copie-main font-display text-xl leading-8">{{ t(`home.copie.line${n}`) }}</p>
-          </div>
-        </details>
-        <p v-if="allOpen" class="copie-indent">
-          <button type="button" class="step-question" @click="restart">
-            {{ t("home.copie.restart") }}
-          </button>
-        </p>
-      </div>
+    <div class="flex flex-col gap-2">
+      <details v-for="n in STEPS" :key="n" class="step" @toggle="onToggle">
+        <summary class="step-question">{{ t(`home.copie.q${n}`) }}</summary>
+        <div class="step-body flex flex-col gap-2 px-4 pt-2 pb-4">
+          <p class="text-xl font-semibold tabular-nums">{{ t(`home.copie.line${n}`) }}</p>
+          <p class="rounded-control bg-highlight px-3 py-2 text-ink">
+            {{ t(`home.copie.note${n}`) }}
+          </p>
+        </div>
+      </details>
+      <p v-if="allOpen">
+        <button type="button" class="step-question" @click="restart">
+          {{ t("home.copie.restart") }}
+        </button>
+      </p>
     </div>
   </figure>
 </template>
 
 <style scoped>
-/* Une rangée de copie = 32 px (UiSeyes) : chaque ligne de texte tombe sur la réglure. */
-.copie {
-  --margin: 30%;
-  min-height: 26rem;
-  line-height: 2rem;
-  overflow: hidden;
+.step {
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
 }
-.copie-margin {
-  position: absolute;
-  inset-block: 0;
-  left: var(--margin);
-  width: 2px;
-  background: var(--link);
-  opacity: 0.6;
+@media (forced-colors: active) {
+  .step,
+  button.step-question {
+    border: 1px solid CanvasText;
+  }
 }
-.copie-row {
-  display: grid;
-  grid-template-columns: var(--margin) 1fr;
-}
-.copie-note {
-  grid-column: 1;
-  padding-inline: 1rem 1.25rem;
-  padding-top: 0.375rem;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-.copie-main {
-  grid-column: 2;
-  padding-inline: 1.25rem 1.5rem;
-}
-.copie-indent {
-  padding-inline: calc(var(--margin) + 1.25rem) 1.5rem;
+.step[open] {
+  background: var(--paper);
 }
 .step-question {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-weight: 600;
-  color: var(--link);
-  text-decoration-line: underline;
-  text-decoration-thickness: 0.08em;
-  text-underline-offset: 0.3em;
   list-style: none;
+}
+button.step-question {
+  width: 100%;
+  background: var(--surface-muted);
+  text-align: start;
 }
 .step-question::-webkit-details-marker {
   display: none;
 }
 summary.step-question::before {
   content: "→ " / "";
+  margin-inline-end: 0.5rem;
 }
 .step[open] > summary.step-question {
-  color: var(--ink);
-  text-decoration-line: none;
+  color: var(--ink-muted);
+  font-weight: 500;
 }
 .step[open] > summary.step-question::before {
-  content: "";
+  content: "✓" / "";
+}
+@media (hover: hover) and (pointer: fine) {
+  .step:not([open]) > summary.step-question:hover,
+  button.step-question:hover {
+    text-decoration-line: underline;
+    text-underline-offset: 0.25em;
+  }
 }
 
 /* Une seule question à la fois : celles qui suivent la première non ouverte restent cachées. */
@@ -151,20 +145,6 @@ summary.step-question::before {
   from {
     opacity: 0;
     transform: translateY(8px);
-  }
-}
-
-/* Téléphone : la marge se réduit, la note passe au-dessus de sa ligne. */
-@media (width < 40rem) {
-  .copie {
-    --margin: 2rem;
-  }
-  .copie-row {
-    grid-template-columns: var(--margin) 1fr;
-  }
-  .copie-note {
-    grid-column: 2;
-    padding-inline: 1.25rem 1.5rem;
   }
 }
 </style>

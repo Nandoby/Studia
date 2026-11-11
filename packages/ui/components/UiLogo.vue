@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Nom de marque : non traduit, donc hors des catalogues i18n. */
-const BRAND_NAME = "Studia";
+const BRAND_NAME = "studia";
 
 withDefaults(
   defineProps<{
@@ -14,21 +14,21 @@ withDefaults(
 
 <template>
   <span class="inline-flex items-center gap-2" role="img" :aria-label="label">
-    <!-- Monogramme : un cahier ouvert, souligné d'un trait de surligneur. -->
+    <!-- Monogramme : un intercalaire jaune et son onglet, le motif de toute l'identité. -->
     <svg viewBox="0 0 32 32" class="size-8 shrink-0" aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="8" fill="var(--primary)" />
+      <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h8A2.5 2.5 0 0 1 16 5.5V8H3z" fill="var(--accent)" />
+      <rect x="3" y="7" width="26" height="22" rx="3" fill="var(--accent)" />
       <path
-        d="M7 9.5c3-1.2 6-1.2 9 .6v13c-3-1.8-6-1.8-9-.6z M25 9.5c-3-1.2-6-1.2-9 .6v13c3-1.8 6-1.8 9-.6z"
-        fill="none"
-        stroke="var(--on-primary)"
-        stroke-width="1.8"
-        stroke-linejoin="round"
+        d="M9 15h14M9 20.5h9"
+        stroke="var(--on-accent)"
+        stroke-width="2.4"
+        stroke-linecap="round"
       />
-      <rect x="7" y="25" width="18" height="3" rx="1.5" fill="var(--accent)" />
     </svg>
+    <!-- Couleur héritée : le même logo sur le papier et sur les bandes de marque. -->
     <span
       v-if="wordmark"
-      class="font-display text-2xl font-semibold tracking-tight text-ink"
+      class="font-display text-2xl font-bold tracking-tight text-current"
       aria-hidden="true"
       >{{ BRAND_NAME }}</span
     >

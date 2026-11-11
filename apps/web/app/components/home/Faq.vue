@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Questions fréquentes (STU-069) : réponses en texte suivi, sur deux colonnes, sans accordéon.
+// Questions fréquentes (STU-069, intercalaire STU-071) : réponses en texte suivi, sur deux
+// colonnes, sans accordéon.
 // Liste de définitions : la question est le terme, la réponse sa définition, sur la même ligne.
 const { t } = useI18n();
 const ITEMS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -8,13 +9,18 @@ const ITEMS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 <template>
   <section
     id="questions"
-    class="frame grid scroll-mt-8 grid-cols-12 gap-x-4 gap-y-8 pt-32 md:gap-x-6 md:pt-48"
+    class="frame grid scroll-mt-8 grid-cols-12 gap-x-4 gap-y-10 pt-24 md:gap-x-6 lg:pt-36"
     aria-labelledby="questions-titre"
   >
-    <h2 id="questions-titre" v-reveal class="col-span-12 text-title md:col-span-4">
-      {{ t("home.faq.title") }}
-    </h2>
-    <dl v-reveal="1" class="faq col-span-12 text-lg md:col-span-8">
+    <HomeDivider
+      class="col-span-12"
+      color="tab-salmon"
+      heading-id="questions-titre"
+      position="center"
+    >
+      <template #title>{{ t("home.faq.title") }}</template>
+    </HomeDivider>
+    <dl v-reveal="1" class="faq col-span-12 text-lg">
       <div v-for="n in ITEMS" :key="n" class="faq-item">
         <dt class="inline font-semibold">{{ t(`home.faq.q${n}`) }}</dt>
         {{ " " }}
