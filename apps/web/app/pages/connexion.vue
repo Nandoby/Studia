@@ -73,14 +73,16 @@ async function useAnotherEmail() {
           <p class="max-w-[36ch] text-statement">{{ t("auth.signIn.lead") }}</p>
         </header>
 
-        <p v-if="linkInvalid" class="bg-surface px-4 py-3 font-medium text-danger">
+        <p v-if="linkInvalid" class="rounded-control bg-surface px-4 py-3 font-medium text-danger">
           {{ t("auth.signIn.linkInvalid") }}
         </p>
 
-        <!-- Le formulaire s'écrit sur une copie à grands carreaux, comme l'accueil. -->
-        <form class="relative max-w-xl bg-surface p-6 md:p-8" novalidate @submit.prevent="submit">
-          <UiSeyes />
-          <div class="relative flex flex-col gap-4">
+        <form
+          class="max-w-xl rounded-card bg-surface p-6 forced-colors:border md:p-8"
+          novalidate
+          @submit.prevent="submit"
+        >
+          <div class="flex flex-col gap-4">
             <UiTextField
               ref="emailField"
               v-model="email"

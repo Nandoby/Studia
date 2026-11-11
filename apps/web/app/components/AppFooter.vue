@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Pied de page (STU-069) : champ inversé, colonnes en haut, le nom en pleine largeur en bas.
+// Pied de page (STU-069, STU-071) : bande de marque, colonnes en haut, le nom en pleine largeur.
 const { t } = useI18n();
 const { preference } = useTheme();
 
@@ -17,12 +17,12 @@ const sections = computed(() => [
 
 const year = new Date().getFullYear();
 /** Nom de marque : non traduit, donc hors des catalogues i18n. */
-const BRAND_NAME = "Studia";
+const BRAND_NAME = "studia";
 </script>
 
 <template>
-  <!-- Champ inversé : l'anneau de focus prend la couleur du texte (contraste ≥ 3:1, 2.4.13). -->
-  <footer class="overflow-x-clip bg-primary text-on-primary [--focus:var(--on-primary)]">
+  <!-- Bande de marque : l'anneau de focus prend la couleur du texte (contraste ≥ 3:1, 2.4.13). -->
+  <footer class="overflow-x-clip bg-brand text-on-brand [--focus:var(--on-brand)]">
     <div class="frame grid grid-cols-12 gap-x-4 gap-y-10 pt-14 pb-6 md:gap-x-6 md:pt-20">
       <p class="col-span-12 max-w-[24ch] text-lg lg:col-span-4">{{ t("app.footer") }}</p>
 
@@ -61,8 +61,8 @@ const BRAND_NAME = "Studia";
 <style scoped>
 .wordmark {
   font-family: var(--font-display);
-  font-weight: 800;
-  /* « Studia » ≈ 3,1 em de large : il remplit la largeur entre les marges, sans la dépasser. */
+  font-weight: 700;
+  /* « studia » ≈ 3,1 em de large : il remplit la largeur entre les marges, sans la dépasser. */
   font-size: min(calc((100vw - 2.5rem) / 3.15), 32rem);
   line-height: 0.78;
   letter-spacing: -0.045em;

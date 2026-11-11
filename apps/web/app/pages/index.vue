@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Accueil (STU-069, direction « Cahier & encre ») : la copie, la méthode dans la marge.
+// Accueil (STU-071, direction « Intercalaires ») : le classeur, puis une section par onglet.
 // Le vrai parcours de dépôt arrivera avec STU-034.
 const { t } = useI18n();
 
@@ -13,6 +13,7 @@ useSeoMeta({
 <template>
   <div>
     <HomeHero />
+    <HomeTry />
     <HomeStages />
     <HomeShowcase />
     <HomeParents />

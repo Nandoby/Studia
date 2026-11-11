@@ -1,18 +1,20 @@
 <script setup lang="ts">
-// « Comment ça marche » (STU-069) : une seule barre dont chaque segment a la longueur réelle de
-// son étape. Déposer n'est qu'un trait ; comprendre et surtout réviser prennent la place.
+// « Comment ça marche » (STU-069, intercalaire STU-071) : une seule barre dont chaque segment a la
+// longueur réelle de son étape. Déposer n'est qu'un trait ; comprendre et réviser prennent la place.
 const { t } = useI18n();
 
 const STAGES = [
-  { n: 1, grow: 1, fill: "bg-primary text-on-primary" },
-  { n: 2, grow: 4, fill: "bg-highlight text-ink" },
-  { n: 3, grow: 7, fill: "bg-surface-muted text-ink" },
+  { n: 1, grow: 1, fill: "bg-brand text-on-brand" },
+  { n: 2, grow: 4, fill: "bg-accent text-on-accent" },
+  { n: 3, grow: 7, fill: "bg-tab-teal text-on-tab" },
 ] as const;
 </script>
 
 <template>
-  <section id="comment-ca-marche" class="frame scroll-mt-8 pt-32 lg:pt-48" aria-labelledby="etapes">
-    <h2 id="etapes" v-reveal class="max-w-[16ch] text-title">{{ t("home.stages.title") }}</h2>
+  <section id="comment-ca-marche" class="frame scroll-mt-8 pt-24 lg:pt-36" aria-labelledby="etapes">
+    <HomeDivider color="tab-mint" heading-id="etapes">
+      <template #title>{{ t("home.stages.title") }}</template>
+    </HomeDivider>
 
     <ol
       data-ui
@@ -24,11 +26,14 @@ const STAGES = [
         v-for="(stage, i) in STAGES"
         :key="stage.n"
         v-reveal="i"
-        class="flex min-w-[16%] flex-col forced-colors:border max-lg:min-h-[calc(var(--g)*1.5rem+8rem)] max-lg:p-5 lg:[flex:var(--g)_1_0]"
+        class="flex min-w-[16%] flex-col forced-colors:border max-lg:min-h-[calc(var(--g)*1.5rem+8rem)] max-lg:rounded-card max-lg:p-5 lg:[flex:var(--g)_1_0]"
         :class="[stage.fill, 'lg:bg-transparent lg:text-ink']"
         :style="{ '--g': stage.grow }"
       >
-        <span class="text-statement font-semibold lg:h-[22vh] lg:w-full lg:p-5" :class="stage.fill">
+        <span
+          class="text-statement font-semibold lg:h-[22vh] lg:w-full lg:rounded-tab lg:p-5"
+          :class="stage.fill"
+        >
           {{ t(`home.stages.d${stage.n}`) }}
         </span>
         <span class="mt-2 max-w-[24ch] text-lg lg:mt-4 lg:pr-4">{{

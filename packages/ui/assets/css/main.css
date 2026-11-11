@@ -1,11 +1,11 @@
 /*
- * Design system Studia — « Cahier & encre » (ADR-0006).
+ * Design system Studia — « Intercalaires » (ADR-0006, STU-071).
  * Les valeurs de couleur reprennent exactement src/tokens.ts (vérifié par tokens.test.ts).
- * Polices auto-hébergées (@fontsource) : aucune requête vers un CDN tiers (RGPD).
+ * Police auto-hébergée (@fontsource, licence OFL) : aucune requête vers un CDN tiers (RGPD),
+ * et la même police pourra être embarquée dans l'application mobile.
  */
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/gabarito";
 
 /* Composants du layer (hors du projet Nuxt qui l'étend). */
 @source "../../components";
@@ -14,66 +14,99 @@
 /* Thème clair : défaut. */
 :root {
   color-scheme: light;
-  --paper: #fbf8f1;
+  --paper: #f6f6f3;
   --surface: #ffffff;
-  --surface-muted: #f3ede0;
-  --ink: #1b2a41;
-  --ink-muted: #55607a;
-  --border: #e4dccb;
-  --border-strong: #8c8373;
-  --primary: #1b2a41;
-  --on-primary: #fbf8f1;
-  --accent: #e8772e;
-  --on-accent: #1b2a41;
-  --highlight: #fcd9b8;
-  --link: #a84a12;
+  --surface-muted: #ebebe6;
+  --ink: #0d2a1c;
+  --ink-muted: #4d5c54;
+  --border: #dcdcd5;
+  --border-strong: #7a857e;
+  --primary: #0d2a1c;
+  --on-primary: #f6f6f3;
+  --accent: #f6e016;
+  --on-accent: #0d2a1c;
+  --highlight: #faf0a0;
+  --link: #1c6b44;
   --focus: #2e5fa8;
   --danger: #b42318;
   --success: #1e7048;
+  --brand: #0d2a1c;
+  --on-brand: #f6f6f3;
+  --tab-mint: #8fd3b0;
+  --tab-blue: #a9c9ff;
+  --tab-apricot: #ffc978;
+  --tab-salmon: #ff9f7a;
+  --tab-teal: #86d8df;
+  --tab-pink: #ffb8cb;
+  --tab-lime: #d6e36a;
+  --tab-grey: #d3d8d4;
+  --on-tab: #0d2a1c;
 }
 
 /* Thème sombre : préférence système, sauf choix explicite du clair. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #121a26;
-    --surface: #1c2638;
-    --surface-muted: #172030;
-    --ink: #ede6d6;
-    --ink-muted: #a3adbd;
-    --border: #2b3850;
-    --border-strong: #6b778a;
-    --primary: #ede6d6;
-    --on-primary: #121a26;
-    --accent: #f0975a;
-    --on-accent: #121a26;
-    --highlight: #5a3416;
-    --link: #f0975a;
+    --paper: #0b1d14;
+    --surface: #13291d;
+    --surface-muted: #102318;
+    --ink: #eef2ec;
+    --ink-muted: #a8b7ae;
+    --border: #22392c;
+    --border-strong: #6e8377;
+    --primary: #eef2ec;
+    --on-primary: #0b1d14;
+    --accent: #f6e016;
+    --on-accent: #0b1d14;
+    --highlight: #4a4210;
+    --link: #f3e35a;
     --focus: #8db4f2;
     --danger: #f59a8f;
     --success: #7bd3a6;
+    --brand: #143524;
+    --on-brand: #eef2ec;
+    --tab-mint: #8fd3b0;
+    --tab-blue: #a9c9ff;
+    --tab-apricot: #ffc978;
+    --tab-salmon: #ff9f7a;
+    --tab-teal: #86d8df;
+    --tab-pink: #ffb8cb;
+    --tab-lime: #d6e36a;
+    --tab-grey: #d3d8d4;
+    --on-tab: #0d2a1c;
   }
 }
 
 /* Thème sombre : choix explicite. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #121a26;
-  --surface: #1c2638;
-  --surface-muted: #172030;
-  --ink: #ede6d6;
-  --ink-muted: #a3adbd;
-  --border: #2b3850;
-  --border-strong: #6b778a;
-  --primary: #ede6d6;
-  --on-primary: #121a26;
-  --accent: #f0975a;
-  --on-accent: #121a26;
-  --highlight: #5a3416;
-  --link: #f0975a;
+  --paper: #0b1d14;
+  --surface: #13291d;
+  --surface-muted: #102318;
+  --ink: #eef2ec;
+  --ink-muted: #a8b7ae;
+  --border: #22392c;
+  --border-strong: #6e8377;
+  --primary: #eef2ec;
+  --on-primary: #0b1d14;
+  --accent: #f6e016;
+  --on-accent: #0b1d14;
+  --highlight: #4a4210;
+  --link: #f3e35a;
   --focus: #8db4f2;
   --danger: #f59a8f;
   --success: #7bd3a6;
+  --brand: #143524;
+  --on-brand: #eef2ec;
+  --tab-mint: #8fd3b0;
+  --tab-blue: #a9c9ff;
+  --tab-apricot: #ffc978;
+  --tab-salmon: #ff9f7a;
+  --tab-teal: #86d8df;
+  --tab-pink: #ffb8cb;
+  --tab-lime: #d6e36a;
+  --tab-grey: #d3d8d4;
+  --on-tab: #0d2a1c;
 }
 
 /* Utilitaires Tailwind : bg-paper, text-ink, border-border-strong, ring-focus… */
@@ -94,13 +127,25 @@
   --color-focus: var(--focus);
   --color-danger: var(--danger);
   --color-success: var(--success);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-tab-mint: var(--tab-mint);
+  --color-tab-blue: var(--tab-blue);
+  --color-tab-apricot: var(--tab-apricot);
+  --color-tab-salmon: var(--tab-salmon);
+  --color-tab-teal: var(--tab-teal);
+  --color-tab-pink: var(--tab-pink);
+  --color-tab-lime: var(--tab-lime);
+  --color-tab-grey: var(--tab-grey);
+  --color-on-tab: var(--on-tab);
 
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
+  /* Une seule famille, en deux graisses utiles (400 texte, 700 titres). */
+  --font-sans: "Gabarito Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Gabarito Variable", ui-sans-serif, system-ui, sans-serif;
 
-  /* Direction artistique (STU-069) : angles droits, comme une feuille de copie. */
-  --radius-control: 0;
-  --radius-card: 0;
+  /* Angles doux ; l'onglet d'intercalaire (rounded-tab) est le motif des actions. */
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
 }
 
 /*
@@ -108,10 +153,10 @@
  * Bloc @theme non « inline » : les utilitaires lisent la variable, que la media query surcharge.
  */
 @theme {
-  --text-display: clamp(3rem, 11vw, 4.5rem);
-  --text-display--line-height: 0.92;
-  --text-title: clamp(2.25rem, 5vw, 5.5rem);
-  --text-title--line-height: 0.98;
+  --text-display: clamp(2.75rem, 12vw, 4.5rem);
+  --text-display--line-height: 0.95;
+  --text-title: clamp(2.25rem, 5vw, 4.75rem);
+  --text-title--line-height: 1;
   --text-statement: clamp(1.375rem, 1.8vw, 1.75rem);
   --text-statement--line-height: 1.3;
 
@@ -123,8 +168,13 @@
 /* Le titre d'affichage grandit avec l'écran au-delà du téléphone. */
 @media (width >= 48rem) {
   :root {
-    --text-display: clamp(4.5rem, 7vw, 8.5rem);
+    --text-display: clamp(4.5rem, 7.4vw, 8.5rem);
   }
+}
+
+/* L'onglet d'intercalaire : coins hauts arrondis, coins bas presque droits. Boutons, onglets. */
+@utility rounded-tab {
+  border-radius: 1rem 1rem 0.25rem 0.25rem;
 }
 
 @layer base {
@@ -144,8 +194,9 @@
   h2,
   h3 {
     font-family: var(--font-display);
-    line-height: 1.15;
-    letter-spacing: -0.01em;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
 
@@ -168,8 +219,8 @@
 
   h1,
   h2 {
-    font-weight: 800;
-    letter-spacing: -0.025em;
+    font-weight: 700;
+    letter-spacing: -0.035em;
   }
 
   @media (prefers-reduced-motion: reduce) {

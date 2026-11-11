@@ -9,7 +9,9 @@
       "parents": "Parents",
       "faq": "Questions",
       "signIn": "Sign in",
-      "space": "My space"
+      "space": "My space",
+      "what": "What you get",
+      "try": "Try it"
     },
     "footerNav": "Site map",
     "footerLocale": "Language",
@@ -22,10 +24,13 @@
     "title": "The method, not the answer.",
     "lead": "Drop in a lesson or an exercise: Studia explains the method step by step, then helps you revise.",
     "cta": "Get started",
+    "folders": "Page sections",
     "titleLine1": "The method,",
     "titleLine2": "not the answer.",
-    "figure": "4",
-    "figureText": "ways to revise the same lesson",
+    "try": {
+      "title": "Try it, one step at a time",
+      "body": "Pick the question that leads to the next step: that’s how Studia walks you through an exercise."
+    },
     "copie": {
       "label": "Example: an equation solved step by step",
       "subject": "Maths, Year 9",
@@ -54,7 +59,7 @@
       "c3": "Finally, your notes and flashcards come back just before you forget them."
     },
     "showcase": {
-      "title": "One lesson, four ways to learn it",
+      "title": "Four ways to revise",
       "caption": "All four come from the same lesson, uploaded once.",
       "explainTitle": "Step-by-step explanation",
       "tutor": "Studia",

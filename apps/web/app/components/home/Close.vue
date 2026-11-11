@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// Fin de page (STU-069) : l'idée revient sur un champ inversé, avec une seule action.
+// Fin de page (STU-069, STU-071) : l'idée revient sur un champ jaune, avec une seule action.
 const { t } = useI18n();
 </script>
 
 <template>
   <section
-    class="mt-32 bg-primary text-on-primary [--focus:var(--on-primary)] md:mt-48"
+    class="mt-24 bg-accent text-on-accent [--focus:var(--on-accent)] lg:mt-36"
     aria-labelledby="fin-titre"
   >
     <div
@@ -20,7 +20,7 @@ const { t } = useI18n();
       <div v-reveal="2" class="col-span-12 sm:col-span-6 lg:col-span-3 lg:col-start-10 lg:self-end">
         <NuxtLinkLocale
           to="/connexion"
-          :class="buttonClasses({ variant: 'inverse', size: 'lg', block: true })"
+          :class="buttonClasses({ variant: 'brand', size: 'lg', block: true })"
         >
           {{ t("home.close.cta") }}
         </NuxtLinkLocale>

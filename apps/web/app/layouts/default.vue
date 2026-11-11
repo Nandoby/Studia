@@ -6,7 +6,7 @@ const { t } = useI18n();
   <div class="flex min-h-dvh flex-col">
     <a
       href="#contenu"
-      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:border focus:border-transparent focus:bg-primary focus:px-4 focus:py-2 focus:text-on-primary"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:border focus:border-transparent focus:bg-accent focus:px-4 focus:py-2 focus:text-on-accent focus:[--focus:var(--accent)]"
     >
       {{ t("app.skipToContent") }}
     </a>

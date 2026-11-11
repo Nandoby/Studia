@@ -2,7 +2,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contrastRatio, relativeLuminance } from "./contrast.ts";
-import { COLOR_TOKENS, COLORS, CONTRAST_PAIRS, THEMES, type ThemeName } from "./tokens.ts";
+import {
+  COLOR_TOKENS,
+  COLORS,
+  CONTRAST_PAIRS,
+  MIN_TEXT_CONTRAST,
+  THEMES,
+  type ThemeName,
+} from "./tokens.ts";
 
 const css = readFileSync(new URL("../assets/css/main.css", import.meta.url), "utf8");
 
@@ -43,9 +50,13 @@ describe("contraste WCAG", () => {
     });
   }
 
-  it("interdit le texte clair sur le surligneur orange (piège de la palette)", () => {
+  it("interdit le texte clair sur le jaune (piège de la palette)", () => {
     expect(contrastRatio("#FFFFFF", COLORS.light.accent)).toBeLessThan(4.5);
-    expect(CONTRAST_PAIRS.some((p) => p.bg === "accent" && p.fg !== "on-accent")).toBe(false);
+    // Tout texte posé sur le jaune est en on-accent (les formes et anneaux peuvent être autres).
+    const textOnAccent = CONTRAST_PAIRS.filter(
+      (p) => p.bg === "accent" && p.min >= MIN_TEXT_CONTRAST,
+    );
+    expect(textOnAccent.every((p) => p.fg === "on-accent")).toBe(true);
   });
 });
 

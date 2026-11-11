@@ -9,7 +9,9 @@
       "parents": "Parents",
       "faq": "Questions",
       "signIn": "Se connecter",
-      "space": "Mon espace"
+      "space": "Mon espace",
+      "what": "Ce que tu en tires",
+      "try": "Essaie"
     },
     "footerNav": "Plan du site",
     "footerLocale": "Langue",
@@ -22,10 +24,13 @@
     "title": "La méthode, pas la réponse.",
     "lead": "Dépose un cours ou un exercice : Studia t’explique la méthode étape par étape, puis t’aide à réviser.",
     "cta": "Commencer",
+    "folders": "Les sections de la page",
     "titleLine1": "La méthode,",
     "titleLine2": "pas la réponse.",
-    "figure": "4",
-    "figureText": "façons de réviser un même cours",
+    "try": {
+      "title": "Essaie, une étape à la fois",
+      "body": "Choisis la question qui mène à l’étape suivante : c’est comme ça que Studia t’explique un exercice."
+    },
     "copie": {
       "label": "Exemple : une équation résolue pas à pas",
       "subject": "Mathématiques, 4ᵉ",
@@ -54,7 +59,7 @@
       "c3": "Enfin, tes fiches et tes flashcards reviennent juste avant que tu les oublies."
     },
     "showcase": {
-      "title": "Un cours, quatre façons de l’apprendre",
+      "title": "Quatre façons de réviser",
       "caption": "Les quatre viennent du même cours, déposé une seule fois.",
       "explainTitle": "L’explication pas à pas",
       "tutor": "Studia",

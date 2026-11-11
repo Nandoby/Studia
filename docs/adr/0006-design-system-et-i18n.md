@@ -1,8 +1,8 @@
-# ADR-0006 — Design system « Cahier & encre » et internationalisation
+# ADR-0006 — Design system « Intercalaires » et internationalisation
 
 - **Statut** : Accepté
-- **Date** : 2026-11-08
-- **Tickets** : STU-013, STU-014
+- **Date** : 2026-11-08 (identité remplacée le 2026-11-11, STU-071)
+- **Tickets** : STU-013, STU-014, STU-069, STU-071
 - **Précise** : ADR-0001 (Tailwind 4, `@nuxtjs/i18n`)
 
 ## Contexte
@@ -13,18 +13,33 @@ aucune ressource chargée depuis un tiers hors UE.
 
 ## Décision
 
-### Identité « Cahier & encre »
+### Identité « Intercalaires » (STU-071)
 
-- Papier crème `#FBF8F1`, encre bleu nuit `#1B2A41`, surligneur orange `#E8772E` ; thème sombre
-  « nuit » (`#121A26` / `#EDE6D6`). Titres en **Fraunces** (serif éditoriale), texte en **Inter**.
-  Monogramme original : un cahier ouvert souligné d'un trait de surligneur.
-- **Tokens** (`packages/ui/src/tokens.ts`) : 16 couleurs sémantiques par thème, source de vérité.
+La première identité, « Cahier & encre » (papier crème, encre bleu nuit, orange, Fraunces et
+Inter), faisait vieillot pour des élèves de 11 à 18 ans et reprenait la palette crème + orange
+devenue la marque visuelle des assistants IA. Elle est remplacée par « Intercalaires », choisie
+parmi trois maquettes (skill `design-taste-frontend`, direction « one motif ») pour une raison de
+plus : l'identité doit se transposer telle quelle dans l'application mobile (STU-049).
+
+- **Idée** : les intercalaires du classeur de l'élève. Une couleur par matière dans l'appli, une
+  couleur par section sur le site ; l'onglet (coins hauts arrondis, `rounded-tab`) est le motif
+  des boutons, des onglets et de la navigation.
+- Papier `#F6F6F3` (blanc cassé neutre, pas de crème), encre vert bouteille `#0D2A1C`, jaune
+  `#F6E016` pour l'action qui compte, bandes de marque vert bouteille (`brand`) ; thème sombre
+  vert nuit (`#0B1D14` / `#EEF2EC`). Huit couleurs d'onglet claires (`tab-*`), identiques dans
+  les deux thèmes, toujours avec un texte vert bouteille (`on-tab`).
+- **Police** : **Gabarito** (licence OFL), une seule famille, 400 pour le texte et 700 pour les
+  titres. Choisie plutôt que Roundo (licence Fontshare floue sur l'auto-hébergement et
+  l'intégration dans une application).
+- Monogramme original : un intercalaire jaune et son onglet ; nom en minuscules, « studia ».
+- **Tokens** (`packages/ui/src/tokens.ts`) : 27 couleurs par thème, source de vérité, sans nom
+  propre au web (réutilisables par l'appli).
   `assets/css/main.css` en reprend les valeurs (test de synchronisation) et les expose à Tailwind
   (`bg-paper`, `text-ink`, `bg-accent`…).
 - **Contraste testé** : chaque association couleur/fond autorisée est listée (`CONTRAST_PAIRS`) et
   vérifiée dans les deux thèmes (4,5:1 texte, 3:1 contours et focus).
-- **Piège de la palette** : le blanc sur l'orange ne fait que 2,95:1. Règle : le surligneur reçoit
-  toujours un texte encre (`on-accent`) ; en texte, l'orange devient `link` (`#A84A12`, 5,4:1).
+- **Piège de la palette** : le blanc sur le jaune est illisible. Règle : tout texte sur `accent`
+  est en `on-accent` (testé) ; sur une bande de marque, l'anneau de focus prend `on-brand`.
 - Polices **auto-hébergées** (`@fontsource-variable`) : aucune requête vers Google Fonts (RGPD).
 
 ### Composants et thème
@@ -57,25 +72,26 @@ aucune ressource chargée depuis un tiers hors UE.
 - Clés typées : `DefineLocaleMessage` étend le schéma du catalogue français.
 - Textes en dur interdits par `vue/no-bare-strings-in-template` (eslint-plugin-vue).
 
-### Direction artistique (STU-069, 2026-11-09)
+### Direction artistique (STU-069, revue STU-071)
 
-Les tokens ne suffisaient pas : sans mise en scène, le site paraissait plat. La direction,
-choisie avec le skill `design-taste-frontend` (direction « editorial-report », palette et polices
-conservées), tient en une phrase : **la marge de la copie à grands carreaux devient l'axe de la
-page** ; on écrit dans la colonne, la méthode s'annote dans la marge.
+STU-069 a posé la mise en scène (cadre, échelle, mouvement, pièce vivante) ; STU-071 l'a
+reprise avec l'identité « Intercalaires ».
 
 - **Cadre** : `.frame` (une seule paire de marges, 20 px puis 32 px) et une grille de 12 colonnes.
-  L'axe est le début de la 5ᵉ colonne (un tiers de la largeur) : titres et textes partent de là,
-  la zone de gauche porte des notes, des faits ou reste vide. Sur téléphone, l'axe se replie sur
-  la marge.
+- **Classeur** : le premier écran, sur la bande de marque, empile un intercalaire par section ;
+  chaque onglet est un lien vers sa section (navigation mobile comprise), et chaque section s'ouvre
+  sur un intercalaire de la même couleur (`HomeDivider`). Le dernier, couleur papier, ouvre sur
+  l'exercice à essayer.
 - **Typographie** : cinq tailles visibles (`text-display`, `text-title`, `text-statement`,
-  `text-lg`, `text-sm`) ; Fraunces 800 pour les titres, Inter pour le texte.
-- **Matière** : réglure Séyès (`UiSeyes`), champs de couleur pleins (encre inversée, surligneur),
-  angles droits (`--radius-control: 0`). Ni ombre au repos, ni dégradé, ni filet décoratif.
-- **Images** : le produit se montre par ses propres fragments d'interface (copie, fiche,
+  `text-lg`, `text-sm`) ; Gabarito 700 pour les titres, 400 pour le texte.
+- **Matière** : aplats pleins (bandes vert bouteille, champ jaune de fin, onglets de couleur),
+  angles doux (`--radius-control: 0.75rem`, `--radius-card: 1rem`, `rounded-tab`). Ni ombre au
+  repos, ni dégradé, ni filet décoratif.
+- **Images** : le produit se montre par ses propres fragments d'interface (exercice, fiche,
   flashcard, quiz), pas par des photos d'illustration.
 - **Pièce vivante** : sur l'accueil, un exercice dont on révèle les étapes en choisissant la
-  question qui y mène (`<details>` : sans JavaScript, au clavier, au lecteur d'écran).
+  question qui y mène (`<details>` : sans JavaScript, au clavier, au lecteur d'écran), présenté
+  comme l'écran « étape par étape » de l'application.
 - **Mouvement** : titre à lignes masquées, entrées décalées, apparition au défilement
   (`v-reveal`), retour d'appui sur les boutons. Transform et opacity uniquement, conditionné à
   `html.js` (retiré si l'application ne démarre pas) et désactivé en mouvement réduit.
@@ -88,6 +104,9 @@ page** ; on écrit dans la colonne, la méthode s'annote dans la marge.
 - La règle ESLint Vue est à activer à la main (le hook ECC protège `eslint.config.mjs`).
 - Suivi : préchargement des sous-ensembles latins des polices (le navigateur ne télécharge déjà
   que les sous-ensembles utiles grâce à `unicode-range`).
-- Direction artistique : toute nouvelle page part du cadre et de l'axe ; les écrans d'application
-  (STU-064…) reprennent les mêmes tailles, la copie Séyès pour les formulaires et le champ inversé
-  pour les moments forts.
+- Direction artistique : toute nouvelle page part du cadre ; les écrans (STU-064…) reprennent les
+  mêmes tailles, les cartes `rounded-card` sur papier pour les formulaires, les bandes de marque
+  et le champ jaune pour les moments forts. Les couleurs de matière (STU-072) prennent les
+  onglets `tab-*`.
+- Application mobile (STU-049) : mêmes tokens, même police (OFL, intégrable), même motif d'onglet
+  (barre d'onglets, en-tête de matière).

@@ -1,67 +1,104 @@
 /**
- * Tokens de couleur du design system Studia, « Cahier & encre » (ADR-0006).
+ * Tokens de couleur du design system Studia, « Intercalaires » (ADR-0006, STU-071).
  * Source de vérité : `assets/css/main.css` doit reprendre exactement ces valeurs
  * (vérifié par tokens.test.ts), et chaque paire de CONTRAST_PAIRS est testée WCAG 2.2 AA.
+ * Les mêmes tokens serviront à l'application mobile (STU-049) : aucun nom propre au web.
  */
 export const THEMES = ["light", "dark"] as const;
 export type ThemeName = (typeof THEMES)[number];
 
+/** Couleurs d'onglet (une par matière dans l'appli, une par section sur l'accueil). */
+export const TAB_TOKENS = [
+  "tab-mint",
+  "tab-blue",
+  "tab-apricot",
+  "tab-salmon",
+  "tab-teal",
+  "tab-pink",
+  "tab-lime",
+  "tab-grey",
+] as const;
+export type TabToken = (typeof TAB_TOKENS)[number];
+
 export const COLOR_TOKENS = [
   "paper", // fond de page
   "surface", // cartes, champs
-  "surface-muted", // zones secondaires
-  "ink", // texte principal
+  "surface-muted", // zones secondaires, panneaux
+  "ink", // texte principal (vert bouteille)
   "ink-muted", // texte secondaire
   "border", // séparateurs décoratifs
   "border-strong", // contours de champs (1.4.11 : 3:1)
   "primary", // action principale (fond)
   "on-primary", // texte sur primary
-  "accent", // surligneur orange (fond)
+  "accent", // jaune : l'action qui compte (fond)
   "on-accent", // texte sur accent
   "highlight", // surlignage de texte (fond)
   "link", // liens et texte accentué
   "focus", // anneau de focus
   "danger",
   "success",
+  "brand", // bandes de marque : en-tête, premier écran, pied de page
+  "on-brand", // texte sur brand
+  ...TAB_TOKENS,
+  "on-tab", // texte sur un onglet, identique dans les deux thèmes
 ] as const;
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 
+/** Onglets : mêmes teintes claires dans les deux thèmes, texte toujours vert bouteille. */
+const TABS: Record<TabToken | "on-tab", string> = {
+  "tab-mint": "#8FD3B0",
+  "tab-blue": "#A9C9FF",
+  "tab-apricot": "#FFC978",
+  "tab-salmon": "#FF9F7A",
+  "tab-teal": "#86D8DF",
+  "tab-pink": "#FFB8CB",
+  "tab-lime": "#D6E36A",
+  "tab-grey": "#D3D8D4",
+  "on-tab": "#0D2A1C",
+};
+
 export const COLORS: Record<ThemeName, Record<ColorToken, string>> = {
   light: {
-    paper: "#FBF8F1",
+    paper: "#F6F6F3",
     surface: "#FFFFFF",
-    "surface-muted": "#F3EDE0",
-    ink: "#1B2A41",
-    "ink-muted": "#55607A",
-    border: "#E4DCCB",
-    "border-strong": "#8C8373",
-    primary: "#1B2A41",
-    "on-primary": "#FBF8F1",
-    accent: "#E8772E",
-    "on-accent": "#1B2A41",
-    highlight: "#FCD9B8",
-    link: "#A84A12",
+    "surface-muted": "#EBEBE6",
+    ink: "#0D2A1C",
+    "ink-muted": "#4D5C54",
+    border: "#DCDCD5",
+    "border-strong": "#7A857E",
+    primary: "#0D2A1C",
+    "on-primary": "#F6F6F3",
+    accent: "#F6E016",
+    "on-accent": "#0D2A1C",
+    highlight: "#FAF0A0",
+    link: "#1C6B44",
     focus: "#2E5FA8",
     danger: "#B42318",
     success: "#1E7048",
+    brand: "#0D2A1C",
+    "on-brand": "#F6F6F3",
+    ...TABS,
   },
   dark: {
-    paper: "#121A26",
-    surface: "#1C2638",
-    "surface-muted": "#172030",
-    ink: "#EDE6D6",
-    "ink-muted": "#A3ADBD",
-    border: "#2B3850",
-    "border-strong": "#6B778A",
-    primary: "#EDE6D6",
-    "on-primary": "#121A26",
-    accent: "#F0975A",
-    "on-accent": "#121A26",
-    highlight: "#5A3416",
-    link: "#F0975A",
+    paper: "#0B1D14",
+    surface: "#13291D",
+    "surface-muted": "#102318",
+    ink: "#EEF2EC",
+    "ink-muted": "#A8B7AE",
+    border: "#22392C",
+    "border-strong": "#6E8377",
+    primary: "#EEF2EC",
+    "on-primary": "#0B1D14",
+    accent: "#F6E016",
+    "on-accent": "#0B1D14",
+    highlight: "#4A4210",
+    link: "#F3E35A",
     focus: "#8DB4F2",
     danger: "#F59A8F",
     success: "#7BD3A6",
+    brand: "#143524",
+    "on-brand": "#EEF2EC",
+    ...TABS,
   },
 };
 
@@ -104,12 +141,16 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
   { fg: "focus", bg: "paper", min: MIN_UI_CONTRAST, usage: "anneau de focus" },
   { fg: "focus", bg: "surface", min: MIN_UI_CONTRAST, usage: "anneau de focus" },
   { fg: "primary", bg: "paper", min: MIN_UI_CONTRAST, usage: "bouton principal (forme)" },
-  // Champs inversés (STU-069 : fin d'accueil, pied de page) : --focus y prend on-primary.
-  {
-    fg: "on-primary",
-    bg: "primary",
-    min: MIN_UI_CONTRAST,
-    usage: "anneau de focus sur champ inversé",
-  },
-  { fg: "paper", bg: "primary", min: MIN_UI_CONTRAST, usage: "bouton inverse (forme)" },
+  // Bandes de marque (en-tête, premier écran, pied de page) : --focus y prend on-brand.
+  { fg: "on-brand", bg: "brand", min: MIN_TEXT_CONTRAST, usage: "texte sur bande de marque" },
+  { fg: "on-brand", bg: "brand", min: MIN_UI_CONTRAST, usage: "anneau de focus sur bande" },
+  { fg: "accent", bg: "brand", min: MIN_UI_CONTRAST, usage: "bouton jaune sur bande (forme)" },
+  // Champ jaune (fin d'accueil) : texte encre, focus encre, bouton principal.
+  { fg: "on-accent", bg: "accent", min: MIN_UI_CONTRAST, usage: "anneau de focus sur champ jaune" },
+  { fg: "brand", bg: "accent", min: MIN_UI_CONTRAST, usage: "bouton de marque sur champ jaune" },
+  // Onglets : texte vert bouteille, et l'anneau de focus encre (--focus: var(--on-tab)).
+  ...TAB_TOKENS.flatMap((bg): ContrastPair[] => [
+    { fg: "on-tab", bg, min: MIN_TEXT_CONTRAST, usage: "texte sur onglet" },
+    { fg: "on-tab", bg, min: MIN_UI_CONTRAST, usage: "anneau de focus sur onglet" },
+  ]),
 ];
