@@ -48,6 +48,10 @@ Le modèle n'est pas un paramètre : il est choisi par le worker (routeur de `pa
   réel (jetons, millionièmes d'euro) est enregistré sur la génération pour le suivi.
 - **Échec = remboursement** (clé `refund:<génération>`, une seule fois) : refus du modèle,
   réponse inexploitable, panne, job impossible à mettre en file.
+- **Exception : pas de remboursement si une étape a déjà été montrée à l'élève.** Sinon un
+  énoncé conçu pour casser la fin de la réponse (ligne en trop, réponse tronquée) donnerait des
+  solutions gratuites. Le worker arrête aussi la lecture dès que la réponse devient
+  inexploitable, pour ne pas payer la suite.
 - Offre gratuite : **30 crédits par mois**, accordés à la première génération du mois. Valeur de
   départ, à revoir avec l'ADR sur l'offre (abonnement famille, essai gratuit).
 
@@ -56,10 +60,13 @@ Le modèle n'est pas un paramètre : il est choisi par le worker (routeur de `pa
 Le modèle écrit une ligne JSON par étape, puis une ligne pour la réponse finale. Chaque ligne
 complète est validée par Zod et publiée aussitôt (événement `step`), sans attendre la fin. À la
 fin, l'ensemble est validé (`Solution`) puis stocké dans `generations.output`. L'énoncé va dans le
-tour utilisateur, jamais dans les consignes.
+tour utilisateur, jamais dans les consignes, entouré de balises `<enonce>` (les balises présentes
+dans la saisie sont neutralisées) : c'est une donnée, pas une instruction.
 
 Mesure du 2026-11-11 (Haiku 5.5, exercice de 4e) : première étape après 1,4 s, réponse complète
-en 2,5 s, 0,00025 €.
+en 2,5 s, 0,00025 €. Rejoué après le balisage de l'énoncé : même ordre de grandeur (1,3 s, 2,8 s,
+0,00031 €) ; un énoncé qui demande de changer de format ou qui referme la balise ne fait pas
+dévier la réponse.
 
 ### Données
 
@@ -76,7 +83,9 @@ en 2,5 s, 0,00025 €.
 - Le worker a besoin de `DATABASE_URL` (rôle propriétaire) et de `REDIS_URL`. Sans clé d'API, il
   démarre et les générations échouent avec remboursement.
 - **Pas de rejeu automatique** d'un job : rejouer rappellerait le modèle. Une génération dont le
-  worker meurt en cours reste « running » : un balai périodique est à écrire (STU-086).
+  worker meurt en cours reste « running » : un balai périodique est à écrire (STU-086). En
+  attendant, une génération de plus de 15 minutes ne compte plus dans la limite de générations
+  en cours (migration 0012), pour ne pas bloquer le compte.
 - **Pas d'escalade automatique** vers un modèle supérieur après une réponse inexploitable : les
   étapes sont déjà affichées. À traiter avec STU-086.
 - L'énoncé n'est pas modéré avant l'appel (STU-086) ; le mode examen arrive avec STU-024.
