@@ -55,6 +55,14 @@ export const GuardianConsentStatus = z.object({
 });
 export type GuardianConsentStatus = z.infer<typeof GuardianConsentStatus>;
 
+/** Routes publiques de retrait (STU-062) : état du consentement désigné par le jeton de retrait. */
+export const GuardianRevocationStatus = z.object({
+  status: z.enum(["active", "revoked"]),
+  /** Email de l'élève masqué, comme pour la confirmation. */
+  studentEmail: z.string(),
+});
+export type GuardianRevocationStatus = z.infer<typeof GuardianRevocationStatus>;
+
 /** Corps d'erreur de l'API : un code stable, traduit côté front (pas de texte en dur). */
 export const ApiError = z.object({ error: z.string().min(1) });
 export type ApiError = z.infer<typeof ApiError>;

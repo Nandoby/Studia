@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoA11yViolations, fr, gotoHydrated, waitHydrated } from "./fixtures.ts";
-import { guardianLinkFor, magicLinkFor } from "./outbox.ts";
+import { guardianLinkFor, magicLinkFor, revokeLinkFor } from "./outbox.ts";
 
 const newEmail = () => `e2e-${randomUUID()}@example.test`;
 const thisYear = new Date().getUTCFullYear();
@@ -73,11 +73,25 @@ test("élève de moins de 15 ans : âge, demande au parent, accord, accès compl
     parentPage.getByRole("heading", { level: 1, name: fr.consent.grantedTitle }),
   ).toBeFocused();
   await expectNoA11yViolations(parentPage);
-  await parentContext.close();
 
   await page.getByRole("button", { name: fr.auth.waiting.check }).click();
   await expect(page.getByRole("heading", { level: 1, name: fr.auth.space.title })).toBeFocused();
   await expect(page.getByText(fr.auth.space.ready)).toBeVisible();
+
+  // Le parent retire son accord depuis l'email de confirmation (STU-062) : effet immédiat.
+  await parentPage.goto(await revokeLinkFor(parent));
+  await expect(parentPage.getByText(masked)).toBeVisible();
+  // Le jeton quitte la barre d'adresse dès sa lecture.
+  await expect(parentPage).toHaveURL((url) => url.hash === "");
+  await expectNoA11yViolations(parentPage);
+  await parentPage.getByRole("button", { name: fr.revoke.confirm }).click();
+  await expect(
+    parentPage.getByRole("heading", { level: 1, name: fr.revoke.revokedTitle }),
+  ).toBeFocused();
+  await parentContext.close();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(fr.auth.guardian.title);
 });
 
 test("élève de 15 ans ou plus : accès complet dès la déclaration d'âge", async ({ page }) => {

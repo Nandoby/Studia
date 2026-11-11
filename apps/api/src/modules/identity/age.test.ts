@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageBandFor, conservativeAge } from "./age.ts";
+import { ageBandFor, conservativeAge, currentAgeBand } from "./age.ts";
 
 const on = (iso: string) => new Date(`${iso}T12:00:00Z`);
 
@@ -38,5 +38,26 @@ describe("ageBandFor", () => {
     // 31 mars 23 h à Paris = 31 mars 21 h UTC → mois de mars.
     expect(ageBandFor({ year: 2011, month: 3 }, new Date("2026-03-31T21:00:00Z"))).toBe("u15");
     expect(ageBandFor({ year: 2011, month: 3 }, new Date("2026-04-01T00:30:00Z"))).toBe("15_17");
+  });
+});
+
+describe("currentAgeBand (STU-062)", () => {
+  const at = new Date("2029-06-15T12:00:00Z");
+
+  it("suit l'âge du jour, pas la tranche déclarée", () => {
+    // Déclaré « u15 » en 2026 (né en mars 2014) : 15 ans révolus en juin 2029.
+    expect(currentAgeBand({ ageBand: "u15", birthYear: 2014, birthMonth: 3 }, at)).toBe("15_17");
+    // Né en juin 2014 : l'anniversaire ne compte qu'à partir du mois suivant.
+    expect(currentAgeBand({ ageBand: "u15", birthYear: 2014, birthMonth: 6 }, at)).toBe("u15");
+  });
+
+  it("reste nul tant que l'âge n'est pas déclaré", () => {
+    expect(currentAgeBand({ ageBand: null, birthYear: null, birthMonth: null }, at)).toBeNull();
+  });
+
+  it("garde la tranche enregistrée d'un compte sans date de naissance", () => {
+    expect(currentAgeBand({ ageBand: "adult", birthYear: null, birthMonth: null }, at)).toBe(
+      "adult",
+    );
   });
 });

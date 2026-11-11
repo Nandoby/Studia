@@ -39,3 +39,8 @@ export function magicLinkFor(email: string): Promise<string> {
 export function guardianLinkFor(email: string): Promise<string> {
   return lastLink("guardian_consent", email);
 }
+
+/** Lien de retrait reçu par le parent `email` dans la confirmation de son accord (STU-062). */
+export function revokeLinkFor(email: string): Promise<string> {
+  return lastLink("guardian_consent_granted", email);
+}

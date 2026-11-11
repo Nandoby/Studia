@@ -262,5 +262,19 @@
     "rateLimited": "Too many attempts from this connection. Try again in a few minutes.",
     "generic": "The confirmation didn’t go through. Try again in a moment.",
     "retry": "Try again"
+  },
+  "revoke": {
+    "metaTitle": "Withdraw parental consent",
+    "title": "Withdraw parental consent",
+    "active": "The parental consent given for the account {email} is active.",
+    "effectsTitle": "What withdrawing changes",
+    "effect1": "The account is limited straight away: no more uploading lessons, no more access to sheets, cards and quizzes.",
+    "effect2": "The student sees that a parent’s agreement is needed again.",
+    "effect3": "A new agreement is still possible later, if the student asks again.",
+    "confirm": "Withdraw my consent",
+    "revokedTitle": "Consent withdrawn",
+    "revokedBody": "The account {email} is limited again. This link stays valid to check the consent status.",
+    "invalidTitle": "This link doesn’t work",
+    "invalidBody": "It is incomplete or doesn’t match any consent. Use the link from the email that confirmed the consent."
   }
 }

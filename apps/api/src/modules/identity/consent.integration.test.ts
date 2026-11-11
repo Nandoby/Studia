@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { createDb, documents, eq, guardianConsents, users, withUser } from "@studia/db";
 import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
-import { GuardianConsentStatus, MeResponse } from "@studia/schemas";
+import { GuardianConsentStatus, GuardianRevocationStatus, MeResponse } from "@studia/schemas";
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../app.ts";
 import { requireFullAccess } from "./access.ts";
 import { createAuthService, type AuthService } from "./auth.ts";
 import { createConsentService } from "./consent.ts";
-import type { GuardianConsentMessage, MagicLinkMessage, Mailer } from "./mailer.ts";
+import type {
+  GuardianConsentGrantedMessage,
+  GuardianConsentMessage,
+  MagicLinkMessage,
+  Mailer,
+} from "./mailer.ts";
 import { requireSession, type AuthedEnv } from "./session.ts";
 
 try {
@@ -32,11 +37,13 @@ describe.skipIf(!baseUrl)("âge et consentement parental (STU-012)", () => {
   let study: Hono<AuthedEnv>;
   const links: MagicLinkMessage[] = [];
   const guardianMails: GuardianConsentMessage[] = [];
+  const grantedMails: GuardianConsentGrantedMessage[] = [];
   let ip = "198.51.100.1";
 
   const mailer: Mailer = {
     sendMagicLink: async (m) => void links.push(m),
     sendGuardianConsentRequest: async (m) => void guardianMails.push(m),
+    sendGuardianConsentGranted: async (m) => void grantedMails.push(m),
   };
 
   beforeAll(async () => {
@@ -364,5 +371,166 @@ describe.skipIf(!baseUrl)("âge et consentement parental (STU-012)", () => {
       .where(eq(guardianConsents.userId, user?.id as string));
     expect(await me(cookie)).toMatchObject({ access: "restricted", guardianConsent: "missing" });
     expect(await studyStatus(cookie)).toBe(403);
+  });
+
+  describe("retrait par le tuteur et passage à 15 ans (STU-062)", () => {
+    /** Moins de 15 ans avec un consentement confirmé ; renvoie aussi le jeton de retrait. */
+    async function grantedStudent() {
+      const { email, cookie } = await signIn();
+      await post("/v1/me/age", { birthYear: 2014, birthMonth: 3 }, cookie);
+      const guardianEmail = `tuteur-${randomUUID()}@example.test`;
+      const token = await requestConsent(cookie, guardianEmail);
+      const before = grantedMails.length;
+      expect((await post("/v1/guardian-consents/confirm", { token })).status).toBe(200);
+      const mail = grantedMails[before];
+      if (!mail) throw new Error("aucune confirmation envoyée au tuteur");
+      expect(mail.to).toBe(guardianEmail);
+      const url = new URL(mail.revokeUrl);
+      expect(url.origin + url.pathname).toBe(`${WEB}/retrait-consentement`);
+      expect(url.search).toBe(""); // jeton dans le fragment
+      const revokeToken = new URLSearchParams(url.hash.slice(1)).get("token") as string;
+      const [user] = await owner.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, email));
+      return { email, cookie, token, revokeToken, userId: user?.id as string };
+    }
+
+    it("envoie au tuteur un lien de retrait permanent ; le retrait coupe l'accès aussitôt", async () => {
+      const { email, cookie, token, revokeToken } = await grantedStudent();
+      expect(await studyStatus(cookie)).toBe(200);
+
+      const lookup = await post("/v1/guardian-consents/revocation/lookup", { token: revokeToken });
+      expect(GuardianRevocationStatus.parse(await lookup.json())).toEqual({
+        status: "active",
+        studentEmail: `${email[0]}***@example.test`,
+      });
+      expect(await studyStatus(cookie)).toBe(200); // ouvrir le lien ne retire rien
+
+      const revoked = await post("/v1/guardian-consents/revocation/confirm", {
+        token: revokeToken,
+      });
+      expect(revoked.status).toBe(200);
+      expect(GuardianRevocationStatus.parse(await revoked.json()).status).toBe("revoked");
+
+      expect(await me(cookie)).toMatchObject({ access: "restricted", guardianConsent: "missing" });
+      expect(await studyStatus(cookie)).toBe(403);
+
+      // Second clic : même réponse, rien ne change ; l'ancien lien de confirmation est mort.
+      const again = await post("/v1/guardian-consents/revocation/confirm", { token: revokeToken });
+      expect(GuardianRevocationStatus.parse(await again.json()).status).toBe("revoked");
+      expect((await post("/v1/guardian-consents/lookup", { token })).status).toBe(404);
+      expect((await post("/v1/guardian-consents/confirm", { token })).status).toBe(404);
+      expect(await studyStatus(cookie)).toBe(403);
+    });
+
+    it("ne mélange pas les jetons : retrait et confirmation ont chacun le leur", async () => {
+      const { token, revokeToken, cookie } = await grantedStudent();
+      expect((await post("/v1/guardian-consents/confirm", { token: revokeToken })).status).toBe(
+        404,
+      );
+      const wrong = await post("/v1/guardian-consents/revocation/confirm", { token });
+      expect(wrong.status).toBe(404);
+      expect(await wrong.json()).toEqual({ error: "invalid_token" });
+      expect(
+        (await post("/v1/guardian-consents/revocation/lookup", { token: "C".repeat(43) })).status,
+      ).toBe(404);
+      expect(await studyStatus(cookie)).toBe(200);
+    });
+
+    it("ne laisse pas l'élève retirer ni rétablir le consentement lui-même", async () => {
+      const { userId, revokeToken } = await grantedStudent();
+      // Rôle de l'élève (studia_app) : aucune écriture sur guardian_consents.
+      await expect(
+        withUser(apiDb, userId, (tx) =>
+          tx
+            .update(guardianConsents)
+            .set({ revokedAt: new Date() })
+            .where(eq(guardianConsents.userId, userId)),
+        ),
+      ).rejects.toThrow();
+
+      await post("/v1/guardian-consents/revocation/confirm", { token: revokeToken });
+      // Même le service de consentement (studia_auth) ne peut pas annuler un retrait.
+      const authPool = pools[1] as ReturnType<typeof createDb>;
+      await expect(
+        authPool.db
+          .update(guardianConsents)
+          .set({ revokedAt: null })
+          .where(eq(guardianConsents.userId, userId)),
+      ).rejects.toThrow();
+      const [row] = await owner.db
+        .select({ revokedAt: guardianConsents.revokedAt })
+        .from(guardianConsents)
+        .where(eq(guardianConsents.userId, userId));
+      expect(row?.revokedAt).toBeInstanceOf(Date);
+    });
+
+    it("refuse de poser un jeton de retrait sur une demande en attente, ou de la « retirer »", async () => {
+      const { cookie } = await signIn();
+      await post("/v1/me/age", { birthYear: 2014, birthMonth: 3 }, cookie);
+      await requestConsent(cookie);
+      const authPool = pools[1] as ReturnType<typeof createDb>;
+      const [pending] = await owner.db
+        .select({ id: guardianConsents.id })
+        .from(guardianConsents)
+        .innerJoin(users, eq(users.id, guardianConsents.userId))
+        .where(eq(users.email, (await me(cookie)).email));
+      const where = eq(guardianConsents.id, pending?.id as string);
+      await expect(
+        authPool.db.update(guardianConsents).set({ revokeTokenHash: "x" }).where(where),
+      ).rejects.toThrow();
+      await expect(
+        authPool.db.update(guardianConsents).set({ revokedAt: new Date() }).where(where),
+      ).rejects.toThrow();
+    });
+
+    it("ne confirme rien si l'email de confirmation au tuteur ne part pas", async () => {
+      const { cookie } = await signIn();
+      await post("/v1/me/age", { birthYear: 2014, birthMonth: 3 }, cookie);
+      const token = await requestConsent(cookie);
+      const failing = createConsentService({
+        authDb: (pools[1] as ReturnType<typeof createDb>).db,
+        mailer: {
+          ...mailer,
+          sendGuardianConsentGranted: async () => {
+            throw new Error("fournisseur indisponible");
+          },
+        },
+        webOrigin: WEB,
+      });
+      await expect(failing.confirm(token)).rejects.toThrow("fournisseur indisponible");
+      expect((await me(cookie)).guardianConsent).toBe("pending");
+      // Le tuteur réessaie : la confirmation passe, avec son lien de retrait.
+      expect((await post("/v1/guardian-consents/confirm", { token })).status).toBe(200);
+      expect((await me(cookie)).access).toBe("full");
+    });
+
+    it("donne l'accès complet à 15 ans, sans consentement ni nouvelle déclaration", async () => {
+      const { cookie, email } = await signIn();
+      await post("/v1/me/age", { birthYear: 2014, birthMonth: 3 }, cookie);
+      expect((await me(cookie)).access).toBe("restricted");
+
+      // Le temps passe : la naissance déclarée donne aujourd'hui 15 ans, la tranche enregistrée
+      // à la déclaration reste « u15 » (le propriétaire simule l'écoulement des années).
+      const fifteen = new Date().getUTCFullYear() - 16;
+      await owner.db
+        .update(users)
+        .set({ birthYear: fifteen, birthMonth: 1 })
+        .where(eq(users.email, email));
+
+      expect(await me(cookie)).toMatchObject({
+        ageBand: "15_17",
+        access: "full",
+        guardianConsent: "not_required",
+      });
+      expect(await studyStatus(cookie)).toBe(200);
+      const consent = await post(
+        "/v1/me/guardian-consent",
+        { guardianEmail: `t-${randomUUID()}@example.test` },
+        cookie,
+      );
+      expect(await consent.json()).toEqual({ error: "consent_not_required" });
+    });
   });
 });

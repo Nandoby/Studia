@@ -15,10 +15,19 @@ export interface GuardianConsentMessage {
   expiresAt: Date;
 }
 
+/** Confirmation envoyée au tuteur après son accord, avec le lien permanent de retrait (STU-062). */
+export interface GuardianConsentGrantedMessage {
+  to: string;
+  /** Page de retrait du front ; le jeton est dans le fragment. */
+  revokeUrl: string;
+  studentEmail: string;
+}
+
 /** Envoi des emails transactionnels du module identity. */
 export interface Mailer {
   sendMagicLink(message: MagicLinkMessage): Promise<void>;
   sendGuardianConsentRequest(message: GuardianConsentMessage): Promise<void>;
+  sendGuardianConsentGranted(message: GuardianConsentGrantedMessage): Promise<void>;
 }
 
 /** Développement uniquement : affiche le lien dans la console au lieu de l'envoyer. */
@@ -29,6 +38,11 @@ export function createConsoleMailer(log: (line: string) => void = console.info):
     },
     async sendGuardianConsentRequest({ to, url, studentEmail }) {
       log(`[dev] Demande de consentement parental pour ${studentEmail}, envoyée à ${to} : ${url}`);
+    },
+    async sendGuardianConsentGranted({ to, revokeUrl, studentEmail }) {
+      log(
+        `[dev] Accord parental confirmé pour ${studentEmail} ; retrait pour ${to} : ${revokeUrl}`,
+      );
     },
   };
 }
@@ -46,6 +60,9 @@ export function createFileOutboxMailer(file: string): Mailer {
     },
     async sendGuardianConsentRequest({ to, url, studentEmail }) {
       await write({ kind: "guardian_consent", to, url, studentEmail });
+    },
+    async sendGuardianConsentGranted({ to, revokeUrl, studentEmail }) {
+      await write({ kind: "guardian_consent_granted", to, url: revokeUrl, studentEmail });
     },
   };
 }

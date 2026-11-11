@@ -71,6 +71,13 @@
       "when": 1794159597389,
       "tag": "0009_consent_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794359603766,
+      "tag": "0010_consent_revocation",
+      "breakpoints": true
     }
   ]
 }

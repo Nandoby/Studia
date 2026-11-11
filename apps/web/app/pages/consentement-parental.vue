@@ -37,19 +37,6 @@ async function call(path: "lookup" | "confirm") {
   state.value = result.status;
 }
 
-/**
- * Lit le jeton une seule fois, puis le retire de la barre d'adresse et de l'historique : un
- * appareil partagé (avec l'enfant, par exemple) ne le garde pas. Il reste en mémoire pour la
- * confirmation ; recharger la page demande de rouvrir le lien de l'email.
- */
-function readToken(): string | null {
-  const candidate = new URLSearchParams(window.location.hash.slice(1)).get("token");
-  if (window.location.hash) {
-    history.replaceState(history.state, "", window.location.pathname + window.location.search);
-  }
-  return GuardianTokenRequest.safeParse({ token: candidate }).success ? candidate : null;
-}
-
 async function lookup() {
   state.value = "checking";
   if (!token) {
@@ -96,7 +83,7 @@ async function retry() {
 }
 
 onMounted(() => {
-  token = readToken();
+  token = readFragmentToken();
   return lookup();
 });
 </script>
