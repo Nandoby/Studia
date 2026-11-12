@@ -6,6 +6,8 @@ import {
   abandonGeneration,
   claimGeneration,
   completeGeneration,
+  continueGeneration,
+  conversationTurns,
   failGeneration,
   GenerationStartError,
   startGeneration,
@@ -277,6 +279,8 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
         userId: user,
         type: "solution",
         input: "Résous 3x + 5 = 20",
+        conversationId: null,
+        examMode: false,
       });
       expect(await claimGeneration(db, id)).toBeNull();
       expect((await generation(id)).status).toBe("running");
@@ -346,6 +350,177 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
       expect(await failGeneration(db, id, { error: "tard" })).toBe(false);
       expect(await completeGeneration(db, id, { ...usage, output: {} })).toBe(false);
       expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+  });
+
+  describe("exercice guidé par le tuteur (STU-024)", () => {
+    const startTutor = (userId: string, exam = false) =>
+      startGeneration(apiDb, userId, { type: "tutor", input: "Résous 3x + 5 = 20", exam });
+    const reply = (userId: string, conversationId: string, input = "x = 5 ?") =>
+      continueGeneration(apiDb, userId, { conversationId, input });
+    /** Le worker a répondu : le tour est abouti. */
+    async function answer(id: string, text = "Bien vu.") {
+      await claimGeneration(db, id);
+      await completeGeneration(db, id, { ...usage, output: { reply: text, solved: false } });
+    }
+    /** Un exercice dont le premier tour a abouti. */
+    async function conversation(userId: string, exam = false) {
+      const id = await startTutor(userId, exam);
+      await answer(id, "Par quoi commences-tu ?");
+      return id;
+    }
+
+    it("le premier tour réserve un crédit et garde le mode examen", async () => {
+      const user = await newUser();
+      const id = await startTutor(user, true);
+
+      expect(await generation(id)).toMatchObject({
+        type: "tutor",
+        examMode: true,
+        conversationId: null,
+      });
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("refuse le mode examen hors du tuteur, et les types non servis", async () => {
+      const user = await newUser();
+      const bad = (request: Parameters<typeof startGeneration>[2]) =>
+        refusal(startGeneration(apiDb, user, request));
+
+      expect(await bad({ type: "solution", input: "x", exam: true })).toBe("invalid_input");
+      expect(await bad({ type: "quiz", input: "x" })).toBe("invalid_input");
+    });
+
+    it("un message suivant ne coûte rien et hérite du mode examen", async () => {
+      const user = await newUser();
+      const root = await conversation(user, true);
+
+      const id = await reply(user, root);
+
+      expect(await generation(id)).toMatchObject({
+        type: "tutor",
+        status: "queued",
+        input: "x = 5 ?",
+        conversationId: root,
+        examMode: true,
+      });
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("refuse de poursuivre l'exercice d'un autre, un inconnu ou une solution", async () => {
+      const owner = await newUser();
+      const other = await newUser();
+      const root = await conversation(owner);
+      const solution = await start(owner);
+      await answer(solution);
+
+      expect(await refusal(reply(other, root))).toBe("conversation_not_found");
+      expect(await refusal(reply(owner, randomUUID()))).toBe("conversation_not_found");
+      expect(await refusal(reply(owner, solution))).toBe("conversation_not_found");
+    });
+
+    it("refuse tant que le premier tour n'a pas abouti, ou s'il a échoué", async () => {
+      const user = await newUser();
+      const pending = await startTutor(user);
+      expect(await refusal(reply(user, pending))).toBe("conversation_not_found");
+
+      await failGeneration(db, pending, { error: "test" });
+      expect(await refusal(reply(user, pending))).toBe("conversation_not_found");
+    });
+
+    it("refuse de rattacher un message à un autre message", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      const second = await reply(user, root);
+      await answer(second);
+
+      expect(await refusal(reply(user, second))).toBe("conversation_not_found");
+    });
+
+    it("n'accepte qu'un message à la fois, même envoyés ensemble", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+
+      const results = await Promise.allSettled([reply(user, root), reply(user, root)]);
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(await refusal(reply(user, root))).toBe("too_many_active");
+    });
+
+    it("s'arrête à 20 messages ; un message dont la réponse a échoué ne compte pas", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      for (let i = 0; i < 19; i++) await answer(await reply(user, root));
+      const failed = await reply(user, root);
+      await failGeneration(db, failed, { error: "test" });
+
+      await answer(await reply(user, root));
+
+      expect(await refusal(reply(user, root))).toBe("conversation_full");
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("borne aussi les tentatives en échec : pas d'appels au modèle sans fin", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      for (let i = 0; i < 30; i++) {
+        await failGeneration(db, await reply(user, root), { error: "test" });
+      }
+
+      expect(await refusal(reply(user, root))).toBe("conversation_full");
+    });
+
+    it("refuse un message vide ou trop long, et sans accès complet", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+
+      expect(await refusal(reply(user, root, "   "))).toBe("invalid_input");
+      expect(await refusal(reply(user, root, "x".repeat(2001)))).toBe("invalid_input");
+
+      await db.update(users).set({ ageBand: null }).where(eq(users.id, user));
+      expect(await refusal(reply(user, root))).toBe("access_required");
+    });
+
+    it("un message en échec ne rend aucun crédit (il n'en a pas coûté)", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      const id = await reply(user, root);
+
+      await failGeneration(db, id, { error: "test" });
+
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("rend au worker les tours aboutis, dans l'ordre, sans les échecs", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      const failed = await reply(user, root, "raté");
+      await failGeneration(db, failed, { error: "test" });
+      await answer(await reply(user, root, "3x = 15"), "Oui. Et ensuite ?");
+      const current = await reply(user, root, "x = 5");
+
+      expect(await conversationTurns(db, root)).toEqual([
+        {
+          input: "Résous 3x + 5 = 20",
+          output: { reply: "Par quoi commences-tu ?", solved: false },
+        },
+        { input: "3x = 15", output: { reply: "Oui. Et ensuite ?", solved: false } },
+      ]);
+      expect(await claimGeneration(db, current)).toMatchObject({
+        conversationId: root,
+        examMode: false,
+        input: "x = 5",
+      });
+    });
+
+    it("supprime les messages avec le premier tour", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      const id = await reply(user, root);
+
+      await db.delete(generations).where(eq(generations.id, root));
+
+      expect(await db.select().from(generations).where(eq(generations.id, id))).toHaveLength(0);
     });
   });
 });

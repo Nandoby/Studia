@@ -19,3 +19,10 @@ export {
   solutionUserMessage,
   type SolutionItem,
 } from "./solution.ts";
+export {
+  parseTutorTurn,
+  TUTOR_PROMPT,
+  tutorMessages,
+  tutorStudentMessage,
+  type TutorExchange,
+} from "./tutor.ts";

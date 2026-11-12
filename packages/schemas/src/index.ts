@@ -74,18 +74,46 @@ export type GenerationType = z.infer<typeof GenerationType>;
 /** Longueur maximale d'un énoncé saisi (même borne que la contrainte en base). */
 export const GENERATION_INPUT_MAX = 4000;
 
-/** POST /v1/generations : pour l'instant, une solution pas à pas à partir d'un énoncé saisi. */
-export const CreateGenerationRequest = z.object({
-  type: z.literal("solution"),
-  // Postgres refuse l'octet nul dans un texte : on l'écarte ici plutôt que d'échouer en base.
-  input: z
+// Postgres refuse l'octet nul dans un texte : on l'écarte ici plutôt que d'échouer en base.
+const studentText = (max: number) =>
+  z
     .string()
     .trim()
     .min(1)
-    .max(GENERATION_INPUT_MAX)
-    .refine((s) => !s.includes("\0")),
-});
+    .max(max)
+    .refine((s) => !s.includes("\0"));
+
+/**
+ * POST /v1/generations, à partir d'un énoncé saisi : une solution pas à pas, ou le premier tour
+ * d'un exercice guidé par le tuteur (STU-024, ADR-0009).
+ */
+export const CreateGenerationRequest = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("solution"), input: studentText(GENERATION_INPUT_MAX) }),
+  z.object({
+    type: z.literal("tutor"),
+    input: studentText(GENERATION_INPUT_MAX),
+    /** Mode examen : fixé au lancement, le tuteur ne donne jamais la réponse. */
+    exam: z.boolean().default(false),
+  }),
+]);
 export type CreateGenerationRequest = z.infer<typeof CreateGenerationRequest>;
+
+/** Longueur maximale d'un message de l'élève au tuteur. */
+export const TUTOR_MESSAGE_MAX = 2000;
+/** Messages de l'élève par exercice guidé (un crédit couvre toute la conversation). */
+export const TUTOR_MAX_REPLIES = 20;
+
+/** POST /v1/generations/:id/replies : la réponse de l'élève au tuteur. */
+export const TutorReplyRequest = z.object({ input: studentText(TUTOR_MESSAGE_MAX) });
+export type TutorReplyRequest = z.infer<typeof TutorReplyRequest>;
+
+/** Un tour du tuteur, validé avant persistance (`generations.output`) et affichage. */
+export const TutorTurn = z.object({
+  reply: z.string().trim().min(1).max(4000),
+  /** L'élève a trouvé la réponse finale : l'exercice est terminé. */
+  solved: z.boolean(),
+});
+export type TutorTurn = z.infer<typeof TutorTurn>;
 
 export const CreateGenerationResponse = z.object({
   generationId: z.uuid(),
@@ -122,8 +150,11 @@ export const SseEvent = z.discriminatedUnion("type", [
     markdown: z.string().max(4000),
     /** Le calcul de l'étape, séparé pour pouvoir donner la méthode d'abord (indice). */
     work: z.string().max(4000).default(""),
-    /** « answer » : la réponse finale, envoyée après la dernière étape. */
-    kind: z.enum(["step", "answer"]).default("step"),
+    /**
+     * « answer » : la réponse finale du solveur, après la dernière étape.
+     * « reply » : un message du tuteur ; « solved » : son dernier message, l'exercice est résolu.
+     */
+    kind: z.enum(["step", "answer", "reply", "solved"]).default("step"),
   }),
   z.object({
     type: z.literal("artifact"),

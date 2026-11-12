@@ -75,6 +75,9 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
   SQL `studia_start_generation` : accès, solde et réservation en une transaction), met un job en
   file et répond 202 ; le worker appelle le modèle, publie les étapes et clôt la génération
   (`completeGeneration` / `failGeneration`, remboursement en cas d'échec). Un crédit = une génération.
+- Tuteur et mode examen (ADR-0009) : un exercice guidé = un premier tour `tutor` (énoncé, mode
+  examen, un crédit) puis des messages rattachés par `conversation_id` (`continueGeneration`,
+  sans crédit, 20 au plus). La réponse du tuteur (`TutorTurn`) est validée en entier avant affichage.
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via

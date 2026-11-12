@@ -1,4 +1,10 @@
-import { claimGeneration, completeGeneration, createDb, failGeneration } from "@studia/db";
+import {
+  claimGeneration,
+  completeGeneration,
+  conversationTurns,
+  createDb,
+  failGeneration,
+} from "@studia/db";
 import { createRedisEventBus, GENERATE_QUEUE, type GenerateJob } from "@studia/events";
 import { createLlmClient } from "@studia/prompts";
 import { Worker } from "bullmq";
@@ -14,6 +20,7 @@ const deps: GenerateDeps = {
     claim: (id) => claimGeneration(pool.db, id),
     complete: (id, result) => completeGeneration(pool.db, id, result),
     fail: (id, failure) => failGeneration(pool.db, id, failure),
+    turns: (conversationId) => conversationTurns(pool.db, conversationId),
   },
   events,
   llm: config.llm ? createLlmClient(config.llm) : null,
