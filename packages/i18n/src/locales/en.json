@@ -302,6 +302,31 @@
       "too_many_active": "An explanation is already running. Wait for it to finish, then try again.",
       "generic": "The explanation couldn’t start. Try again in a moment.",
       "interrupted": "The explanation stopped along the way. You can start your exercise again."
-    }
+    },
+    "modeLegend": "How do you want to work?",
+    "modeExplain": "Explain it to me",
+    "modeExplainHint": "Studia shows you the method step by step.",
+    "modeGuide": "Guide me",
+    "modeGuideHint": "Studia asks you questions and you find the answer.",
+    "exam": "I’m revising for a test",
+    "examHint": "Studia will never give the answer, even if you ask.",
+    "guideLead": "Answer Studia in your own words. It’s fine to get things wrong.",
+    "tutor": {
+      "examBadge": "Test mode: Studia doesn’t give the answer",
+      "thinking": "Studia is thinking…",
+      "you": "You",
+      "studia": "Studia",
+      "replyLabel": "Your answer",
+      "replyHint": "Enter to send, Shift + Enter for a new line.",
+      "send": "Send",
+      "missing": "Type your answer first.",
+      "solved": "Well done, exercise complete!",
+      "full": "You’ve reached the message limit for this exercise. Start a new exercise to continue.",
+      "errors": {
+        "reply": "Studia’s reply didn’t arrive. Send your message again.",
+        "busy": "Studia is still answering your previous message. Try again in a moment."
+      }
+    },
+    "submitGuide": "Start the exercise"
   }
 }

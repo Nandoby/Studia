@@ -302,6 +302,31 @@
       "too_many_active": "Une explication est déjà en cours. Attends qu’elle se termine, puis réessaie.",
       "generic": "L’explication n’a pas pu démarrer. Réessaie dans un instant.",
       "interrupted": "L’explication s’est arrêtée en route. Tu peux relancer ton exercice."
-    }
+    },
+    "modeLegend": "Comment veux-tu travailler ?",
+    "modeExplain": "Explique-moi",
+    "modeExplainHint": "Studia te montre la méthode étape par étape.",
+    "modeGuide": "Guide-moi",
+    "modeGuideHint": "Studia te pose des questions, c’est toi qui trouves.",
+    "exam": "Je prépare un contrôle",
+    "examHint": "Studia ne donnera jamais la réponse, même si tu la demandes.",
+    "guideLead": "Réponds à Studia avec tes mots. Tu as le droit de te tromper.",
+    "tutor": {
+      "examBadge": "Mode contrôle : Studia ne donne pas la réponse",
+      "thinking": "Studia réfléchit…",
+      "you": "Toi",
+      "studia": "Studia",
+      "replyLabel": "Ta réponse",
+      "replyHint": "Entrée pour envoyer, Maj + Entrée pour aller à la ligne.",
+      "send": "Envoyer",
+      "missing": "Écris d’abord ta réponse.",
+      "solved": "Bravo, exercice terminé !",
+      "full": "Tu as atteint la limite de messages pour cet exercice. Lance un nouvel exercice pour continuer.",
+      "errors": {
+        "reply": "La réponse de Studia n’est pas arrivée. Renvoie ton message.",
+        "busy": "Studia répond encore à ton message précédent. Réessaie dans un instant."
+      }
+    },
+    "submitGuide": "Commencer l’exercice"
   }
 }
