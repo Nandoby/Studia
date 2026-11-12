@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -45,6 +47,13 @@ export const generations = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     documentId: uuid().references(() => documents.id, { onDelete: "set null" }),
+    /**
+     * Exercice guidé par le tuteur (ADR-0009) : chaque message de l'élève est une génération
+     * rattachée à la première, qui porte l'énoncé et le crédit. Null pour cette première.
+     */
+    conversationId: uuid().references((): AnyPgColumn => generations.id, { onDelete: "cascade" }),
+    /** Mode examen, fixé au premier tour et recopié sur les suivants : jamais de réponse donnée. */
+    examMode: boolean().notNull().default(false),
     type: generationType().notNull(),
     model: text().notNull(),
     status: generationStatus().notNull().default("queued"),
@@ -66,6 +75,9 @@ export const generations = pgTable(
     index("generations_document_idx")
       .on(t.documentId)
       .where(sql`${t.documentId} is not null`),
+    index("generations_conversation_idx")
+      .on(t.conversationId, t.createdAt)
+      .where(sql`${t.conversationId} is not null`),
     // Comptage des générations en cours au démarrage (studia_start_generation).
     index("generations_active_idx")
       .on(t.userId)

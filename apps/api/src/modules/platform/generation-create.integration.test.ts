@@ -179,4 +179,134 @@ describe.skipIf(!baseUrl)("POST /v1/generations (STU-023)", () => {
     expect(rows[0]).toMatchObject({ status: "failed", error: "enqueue_failed" });
     expect(await balance(user)).toBe(30);
   });
+
+  describe("exercice guidé par le tuteur (STU-024)", () => {
+    const reply = (userId: string | null, conversationId: string, body: unknown) =>
+      app.request(`/v1/generations/${conversationId}/replies`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(userId ? { "x-test-user": userId } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+
+    /** Lance un exercice guidé et fait aboutir son premier tour, comme le ferait le worker. */
+    async function conversation(userId: string, exam = false) {
+      const res = await post(userId, { type: "tutor", input: "Résous 3x + 5 = 20", exam });
+      expect(res.status).toBe(202);
+      const { generationId } = CreateGenerationResponse.parse(await res.json());
+      await owner.db
+        .update(generations)
+        .set({ status: "succeeded", output: { reply: "Par quoi commences-tu ?", solved: false } })
+        .where(eq(generations.id, generationId));
+      return generationId;
+    }
+
+    it("lance un exercice guidé, en mode examen si demandé", async () => {
+      const user = await newUser();
+
+      const id = await conversation(user, true);
+
+      const [row] = await owner.db.select().from(generations).where(eq(generations.id, id));
+      expect(row).toMatchObject({ type: "tutor", examMode: true, conversationId: null });
+      expect(await balance(user)).toBe(29);
+    });
+
+    it("ignore le mode examen pour une solution", async () => {
+      const user = await newUser();
+
+      const res = await post(user, { type: "solution", input: "x", exam: true });
+
+      // Champ inconnu du schéma « solution » : ignoré, la solution est lancée sans mode examen.
+      expect(res.status).toBe(202);
+      const { generationId } = CreateGenerationResponse.parse(await res.json());
+      const [row] = await owner.db
+        .select()
+        .from(generations)
+        .where(eq(generations.id, generationId));
+      expect(row?.examMode).toBe(false);
+    });
+
+    it("accepte un message : nouvelle génération en file, sans crédit", async () => {
+      const user = await newUser();
+      const root = await conversation(user, true);
+      enqueued = [];
+
+      const res = await reply(user, root, { input: "  J'enlève 5 des deux côtés  " });
+
+      expect(res.status).toBe(202);
+      const body = CreateGenerationResponse.parse(await res.json());
+      expect(body.streamUrl).toBe(`/v1/generations/${body.generationId}/stream`);
+      expect(enqueued).toEqual([body.generationId]);
+      const [row] = await owner.db
+        .select()
+        .from(generations)
+        .where(eq(generations.id, body.generationId));
+      expect(row).toMatchObject({
+        userId: user,
+        type: "tutor",
+        status: "queued",
+        input: "J'enlève 5 des deux côtés",
+        conversationId: root,
+        examMode: true,
+      });
+      expect(await balance(user)).toBe(29);
+    });
+
+    it("exige une session", async () => {
+      const root = await conversation(await newUser());
+      expect((await reply(null, root, { input: "x" })).status).toBe(401);
+    });
+
+    it("répond 404 pour l'exercice d'un autre, un inconnu ou un identifiant mal formé", async () => {
+      const root = await conversation(await newUser());
+      const other = await newUser();
+
+      for (const id of [root, randomUUID(), "pas-un-uuid"]) {
+        const res = await reply(other, id, { input: "x" });
+        expect(res.status).toBe(404);
+        expect(await errorOf(res)).toBe("conversation_not_found");
+      }
+    });
+
+    it("répond 422 pour un message vide ou trop long", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+
+      for (const input of ["   ", "x".repeat(2001), 12]) {
+        const res = await reply(user, root, { input });
+        expect(res.status).toBe(422);
+        expect(await errorOf(res)).toBe("invalid_input");
+      }
+    });
+
+    it("répond 429 tant que le tuteur n'a pas répondu au message précédent", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      await reply(user, root, { input: "x" });
+
+      const res = await reply(user, root, { input: "y" });
+
+      expect(res.status).toBe(429);
+      expect(await errorOf(res)).toBe("too_many_active");
+    });
+
+    it("clôt le message si la mise en file échoue, sans toucher au crédit", async () => {
+      const user = await newUser();
+      const root = await conversation(user);
+      queueDown = true;
+
+      const res = await reply(user, root, { input: "x" });
+
+      expect(res.status).toBe(503);
+      const rows = await owner.db
+        .select()
+        .from(generations)
+        .where(eq(generations.conversationId, root));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: "failed", error: "enqueue_failed" });
+      expect(await balance(user)).toBe(29);
+    });
+  });
 });

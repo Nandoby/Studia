@@ -1,11 +1,13 @@
-import type { ClaimedGeneration, GenerationUsage } from "@studia/db";
+import type { ClaimedGeneration, ConversationTurn, GenerationUsage } from "@studia/db";
 import { createMemoryEventBus } from "@studia/events";
 import {
   LlmError,
   MODELS,
   SOLUTION_PROMPT,
+  TUTOR_PROMPT,
   type LlmClient,
   type LlmEvent,
+  type LlmResult,
   type LlmRequest,
 } from "@studia/prompts";
 import type { SseEvent } from "@studia/schemas";
@@ -16,7 +18,10 @@ const ID = "7b1d7a0e-3f0b-4f5e-9a55-0f6f0d1c2b3a";
 const step = (explanation: string, work = "") => JSON.stringify({ step: { explanation, work } });
 const answer = (finalAnswer: string) => JSON.stringify({ finalAnswer });
 
-function fakeStore(generation: Partial<ClaimedGeneration> | null = {}) {
+function fakeStore(
+  generation: Partial<ClaimedGeneration> | null = {},
+  turns: ConversationTurn[] = [],
+) {
   const calls: Array<["complete" | "fail", unknown]> = [];
   const store: GenerationStore = {
     claim: async (id) =>
@@ -25,8 +30,11 @@ function fakeStore(generation: Partial<ClaimedGeneration> | null = {}) {
         userId: "u",
         type: "solution",
         input: "Résous 3x + 5 = 20",
+        conversationId: null,
+        examMode: false,
         ...generation,
       },
+    turns: async () => turns,
     complete: async (_id, result) => {
       calls.push(["complete", result]);
       return true;
@@ -44,14 +52,14 @@ function fakeLlm(
   options: { stopReason?: "end" | "max_tokens" | "refusal"; fail?: Error } = {},
 ) {
   const requests: LlmRequest[] = [];
-  const done: LlmEvent = {
-    type: "done",
+  const result: LlmResult = {
     text: chunks.join(""),
     model: MODELS.default,
     tier: "default",
     stopReason: options.stopReason ?? "end",
     usage: { inputTokens: 1000, outputTokens: 500, cacheReadTokens: 2000, cacheWriteTokens: 400 },
   };
+  const done: LlmEvent = { type: "done", ...result };
   const llm: LlmClient = {
     async *stream(request) {
       requests.push(request);
@@ -59,8 +67,10 @@ function fakeLlm(
       if (options.fail) throw options.fail;
       yield done;
     },
-    complete: async () => {
-      throw new Error("non utilisé");
+    complete: async (request) => {
+      requests.push(request);
+      if (options.fail) throw options.fail;
+      return result;
     },
   };
   return { llm, requests };
@@ -254,5 +264,89 @@ describe("processGeneration", () => {
       throw new Error("base indisponible");
     };
     await expect(run(null, down)).rejects.toThrow("base indisponible");
+  });
+
+  describe("tuteur (STU-024)", () => {
+    const ROOT = "0b7f4c1e-2a3d-4e5f-8a9b-1c2d3e4f5a6b";
+    const turn = (reply: string, solved = false) => JSON.stringify({ reply, solved });
+    const tutor = (generation: Partial<ClaimedGeneration> = {}, turns: ConversationTurn[] = []) =>
+      fakeStore({ type: "tutor", ...generation }, turns);
+
+    it("premier tour : une question, validée puis montrée, et enregistrée", async () => {
+      const { llm, requests } = fakeLlm([turn("Par quoi commencerais-tu ?")]);
+
+      const { events, calls } = await run(llm, tutor());
+
+      expect(events).toEqual([
+        { type: "status", status: "running" },
+        { type: "step", index: 0, markdown: "Par quoi commencerais-tu ?", work: "", kind: "reply" },
+        { type: "usage", inputTokens: 1000, outputTokens: 500, cachedTokens: 2000 },
+        { type: "done" },
+      ]);
+      expect(calls).toEqual([
+        ["complete", { ...usage, output: { reply: "Par quoi commencerais-tu ?", solved: false } }],
+      ]);
+      expect(requests[0]).toMatchObject({
+        task: "tutor",
+        system: TUTOR_PROMPT.system(false),
+        messages: [{ role: "user", content: "<enonce>\nRésous 3x + 5 = 20\n</enonce>" }],
+      });
+    });
+
+    it("message suivant : le modèle reçoit les tours aboutis, puis le message de l'élève", async () => {
+      const first = { reply: "Par quoi commencerais-tu ?", solved: false };
+      const { llm, requests } = fakeLlm([turn("Bravo, c'est ça.", true)]);
+      const store = tutor({ conversationId: ROOT, input: "x = 5", examMode: true }, [
+        { input: "Résous 3x + 5 = 20", output: first },
+      ]);
+
+      const { events } = await run(llm, store);
+
+      expect(events[1]).toEqual({
+        type: "step",
+        index: 1,
+        markdown: "Bravo, c'est ça.",
+        work: "",
+        kind: "solved",
+      });
+      expect(requests[0]).toMatchObject({
+        system: TUTOR_PROMPT.system(true),
+        messages: [
+          { role: "user", content: "<enonce>\nRésous 3x + 5 = 20\n</enonce>" },
+          { role: "assistant", content: JSON.stringify(first) },
+          { role: "user", content: "<eleve>\nx = 5\n</eleve>" },
+        ],
+      });
+    });
+
+    it("réponse inexploitable : rien n'est montré, échec avec remboursement", async () => {
+      const { llm } = fakeLlm(["Voici la réponse : x = 5"]);
+
+      const { events, calls } = await run(llm, tutor());
+
+      expect(events.map((e) => e.type)).toEqual(["status", "error"]);
+      expect(calls).toEqual([["fail", { error: "invalid_output", refund: true, ...usage }]]);
+    });
+
+    it("refus du modèle ou panne : échec, rien de montré", async () => {
+      const refused = await run(fakeLlm([""], { stopReason: "refusal" }).llm, tutor());
+      expect(refused.calls[0]).toMatchObject(["fail", { error: "refused", refund: true }]);
+
+      const down = await run(fakeLlm([], { fail: new LlmError("unavailable") }).llm, tutor());
+      expect(down.calls[0]).toMatchObject(["fail", { error: "llm_unavailable", refund: true }]);
+    });
+
+    it("message sans premier tour abouti, ou historique illisible : pas d'appel au modèle", async () => {
+      const orphan = fakeLlm([turn("?")]);
+      const noHistory = await run(orphan.llm, tutor({ conversationId: ROOT }, []));
+      expect(noHistory.calls[0]).toMatchObject(["fail", { error: "unsupported" }]);
+
+      const broken = await run(
+        orphan.llm,
+        tutor({ conversationId: ROOT }, [{ input: "Énoncé", output: { steps: [] } }]),
+      );
+      expect(broken.calls[0]).toMatchObject(["fail", { error: "unsupported" }]);
+      expect(orphan.requests).toHaveLength(0);
+    });
   });
 });

@@ -11,6 +11,9 @@ export {
   type GenerationFailureRecord,
   type GenerationStartErrorCode,
   type GenerationUsage,
+  continueGeneration,
+  conversationTurns,
+  type ConversationTurn,
 } from "./generation-lifecycle.ts";
 export { LOGIN_ROLES, type LoginRole } from "./roles.ts";
 // Opérateurs réexportés : les apps n'importent pas drizzle-orm directement (une seule copie

@@ -10,7 +10,12 @@ import { creditLedger, generations, users } from "./schema/index.ts";
  */
 
 export type GenerationStartErrorCode =
-  "access_required" | "invalid_input" | "too_many_active" | "insufficient_credits";
+  | "access_required"
+  | "invalid_input"
+  | "too_many_active"
+  | "insufficient_credits"
+  | "conversation_not_found"
+  | "conversation_full";
 
 export class GenerationStartError extends Error {
   readonly code: GenerationStartErrorCode;
@@ -22,7 +27,7 @@ export class GenerationStartError extends Error {
 }
 
 /**
- * Codes SQLSTATE propres à studia_start_generation (migration 0012). Aucun code standard : un
+ * Codes SQLSTATE propres à studia_start_generation et studia_continue_generation. Aucun code standard : un
  * « permission denied » dû à un GRANT oublié doit rester une erreur 500, pas un refus d'accès.
  */
 const START_ERRORS: Record<string, GenerationStartErrorCode> = {
@@ -30,6 +35,8 @@ const START_ERRORS: Record<string, GenerationStartErrorCode> = {
   SG004: "invalid_input",
   SG001: "too_many_active",
   SG002: "insufficient_credits",
+  SG005: "conversation_not_found",
+  SG006: "conversation_full",
 };
 
 /** Drizzle enveloppe l'erreur Postgres : le code SQLSTATE est sur l'une des causes. */
@@ -49,16 +56,40 @@ function sqlState(err: unknown): string | undefined {
 export async function startGeneration(
   apiDb: Db,
   userId: string,
-  request: { type: GenerationType; input: string },
+  request: { type: GenerationType; input: string; exam?: boolean },
 ): Promise<string> {
-  try {
-    const rows = await withUser(apiDb, userId, (tx) =>
+  return started(() =>
+    withUser(apiDb, userId, (tx) =>
       tx.execute<{ id: string }>(
-        sql`select studia_start_generation(${request.type}::generation_type, ${request.input}) as id`,
+        sql`select studia_start_generation(${request.type}::generation_type, ${request.input}, ${request.exam ?? false}) as id`,
       ),
-    );
-    const id = rows[0]?.id;
-    if (!id) throw new Error("studia_start_generation n'a rien renvoyé");
+    ),
+  );
+}
+
+/**
+ * Message suivant de l'élève dans un exercice guidé par le tuteur (ADR-0009) : une génération
+ * rattachée à la première, sans nouveau crédit. Mêmes refus que `startGeneration`, plus
+ * `conversation_not_found` et `conversation_full`.
+ */
+export async function continueGeneration(
+  apiDb: Db,
+  userId: string,
+  request: { conversationId: string; input: string },
+): Promise<string> {
+  return started(() =>
+    withUser(apiDb, userId, (tx) =>
+      tx.execute<{ id: string }>(
+        sql`select studia_continue_generation(${request.conversationId}::uuid, ${request.input}) as id`,
+      ),
+    ),
+  );
+}
+
+async function started(run: () => Promise<Array<{ id: string }>>): Promise<string> {
+  try {
+    const id = (await run())[0]?.id;
+    if (!id) throw new Error("la fonction de démarrage n'a rien renvoyé");
     return id;
   } catch (err) {
     const code = START_ERRORS[sqlState(err) ?? ""];
@@ -82,6 +113,9 @@ export interface ClaimedGeneration {
   userId: string;
   type: GenerationType;
   input: string | null;
+  /** Premier tour de l'exercice guidé auquel ce message appartient ; null pour un premier tour. */
+  conversationId: string | null;
+  examMode: boolean;
 }
 
 /**
@@ -105,8 +139,38 @@ export async function claimGeneration(db: Db, id: string): Promise<ClaimedGenera
       userId: generations.userId,
       type: generations.type,
       input: generations.input,
+      conversationId: generations.conversationId,
+      examMode: generations.examMode,
     });
   return row ?? null;
+}
+
+export interface ConversationTurn {
+  /** Ce que l'élève a écrit : l'énoncé au premier tour, un message ensuite. */
+  input: string;
+  /** Résultat validé du tour (`generations.output`). */
+  output: unknown;
+}
+
+/**
+ * Tours aboutis d'un exercice guidé, du premier au dernier : ce que le worker renvoie au modèle
+ * pour qu'il poursuive. Les tours en échec n'en font pas partie.
+ */
+export async function conversationTurns(
+  db: Db,
+  conversationId: string,
+): Promise<ConversationTurn[]> {
+  const rows = await db
+    .select({ input: generations.input, output: generations.output })
+    .from(generations)
+    .where(
+      and(
+        sql`(${generations.id} = ${conversationId} or ${generations.conversationId} = ${conversationId})`,
+        eq(generations.status, "succeeded"),
+      ),
+    )
+    .orderBy(generations.createdAt, generations.id);
+  return rows.map((r) => ({ input: r.input ?? "", output: r.output }));
 }
 
 export interface GenerationUsage {
