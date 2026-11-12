@@ -110,3 +110,113 @@ test("solveur : réservé aux comptes dont l'accès est complet", async ({ page 
   await page.goto("/exercice");
   await expect(page).toHaveURL((url) => url.pathname === "/espace");
 });
+
+// --- Exercice guidé par le tuteur (STU-024) : même principe, API simulée dans le navigateur.
+const reply = (markdown: string, index: number, kind: "reply" | "solved" = "reply"): SseEvent[] => [
+  { type: "status", status: "running" },
+  { type: "step", index, markdown, work: "", kind },
+  { type: "done" },
+];
+
+/** Simule un exercice guidé : la création, puis une réponse du tuteur par message de l'élève. */
+async function mockTutor(page: Page, turns: SseEvent[][]) {
+  const ids = turns.map(() => randomUUID());
+  const sent: unknown[] = [];
+  const created = (i: number) => ({
+    status: 202,
+    json: { generationId: ids[i], streamUrl: `/v1/generations/${ids[i]}/stream` },
+  });
+  await page.route("**/v1/generations", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill(created(0));
+  });
+  await page.route(`**/v1/generations/${ids[0]}/replies`, (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill(created(sent.length - 1));
+  });
+  for (const [i, events] of turns.entries()) {
+    await page.route(`**/v1/generations/${ids[i]}/stream`, (route) =>
+      route.fulfill({ status: 200, contentType: "text/event-stream", body: sse(events) }),
+    );
+  }
+  return sent;
+}
+
+test("tuteur : Studia questionne, l'élève répond, jusqu'à la réponse", async ({ page }) => {
+  const sent = await mockTutor(page, [
+    reply("Par quoi commencerais-tu ?", 0),
+    reply("Oui, $3x = 15$. Et ensuite ?", 1),
+    reply("Bravo, $x = 5$ !", 2, "solved"),
+  ]);
+  await openSolver(page);
+
+  await page.getByLabel(fr.solver.inputLabel).fill(STATEMENT);
+  await page.getByRole("radio", { name: fr.solver.modeGuide }).check();
+  await page.getByRole("checkbox", { name: fr.solver.exam }).check();
+  await expectNoA11yViolations(page);
+  await page.getByRole("button", { name: fr.solver.submitGuide }).click();
+
+  await expect(page.getByText("Par quoi commencerais-tu ?")).toBeVisible();
+  await expect(page.getByText(fr.solver.tutor.examBadge)).toBeVisible();
+  expect(sent[0]).toEqual({ type: "tutor", input: STATEMENT, exam: true });
+
+  // Réponse vide : l'erreur est rattachée au champ.
+  const field = page.getByLabel(fr.solver.tutor.replyLabel);
+  await page.getByRole("button", { name: fr.solver.tutor.send }).click();
+  await expect(page.getByText(fr.solver.tutor.missing)).toBeVisible();
+
+  await field.fill("J'enlève 5 des deux côtés");
+  await field.press("Enter");
+  await expect(page.getByText("J'enlève 5 des deux côtés")).toBeVisible();
+  await expect(page.getByText("Et ensuite ?")).toBeVisible();
+  await expect(field).toHaveValue("");
+  expect(sent[1]).toEqual({ input: "J'enlève 5 des deux côtés" });
+  await expectNoA11yViolations(page);
+
+  await field.fill("x = 5");
+  await page.getByRole("button", { name: fr.solver.tutor.send }).click();
+  await expect(page.getByText(fr.solver.tutor.solved)).toBeVisible();
+  await expect(page.getByLabel(fr.solver.tutor.replyLabel)).toBeHidden();
+  await expect(page.locator(".katex")).toHaveCount(2);
+
+  await page.getByRole("button", { name: fr.solver.restart }).click();
+  await expect(page.getByLabel(fr.solver.inputLabel)).toBeFocused();
+});
+
+test("tuteur : une réponse qui n'arrive pas rend son message à l'élève", async ({ page }) => {
+  await mockTutor(page, [
+    reply("Par quoi commencerais-tu ?", 0),
+    [{ type: "error", code: "invalid_output", message: "" }],
+  ]);
+  await openSolver(page);
+  await page.getByLabel(fr.solver.inputLabel).fill(STATEMENT);
+  await page.getByRole("radio", { name: fr.solver.modeGuide }).check();
+  await page.getByRole("button", { name: fr.solver.submitGuide }).click();
+  await expect(page.getByText("Par quoi commencerais-tu ?")).toBeVisible();
+  await expect(page.getByText(fr.solver.tutor.examBadge)).toBeHidden();
+
+  const field = page.getByLabel(fr.solver.tutor.replyLabel);
+  await field.fill("x = 4");
+  await page.getByRole("button", { name: fr.solver.tutor.send }).click();
+  await expect(page.getByText(fr.solver.tutor.errors.reply)).toBeVisible();
+  await expect(field).toHaveValue("x = 4");
+});
+
+test("tuteur : la limite de messages ferme la saisie", async ({ page }) => {
+  const sent = await mockTutor(page, [reply("Par quoi commencerais-tu ?", 0)]);
+  await openSolver(page);
+  await page.getByLabel(fr.solver.inputLabel).fill(STATEMENT);
+  await page.getByRole("radio", { name: fr.solver.modeGuide }).check();
+  await page.getByRole("button", { name: fr.solver.submitGuide }).click();
+  await expect(page.getByText("Par quoi commencerais-tu ?")).toBeVisible();
+
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.route("**/replies", (route) =>
+    route.fulfill({ status: 409, json: { error: "conversation_full" } }),
+  );
+  await page.getByLabel(fr.solver.tutor.replyLabel).fill("x = 5");
+  await page.getByRole("button", { name: fr.solver.tutor.send }).click();
+  await expect(page.getByText(fr.solver.tutor.full)).toBeVisible();
+  await expect(page.getByLabel(fr.solver.tutor.replyLabel)).toBeHidden();
+  expect(sent).toHaveLength(1);
+});

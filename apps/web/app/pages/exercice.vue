@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// Solveur pas à pas (STU-023, ADR-0008) : l'élève écrit son énoncé, puis avance à son rythme.
-// Rien n'est montré d'emblée : un indice donne la méthode de l'étape suivante, le calcul et la
-// réponse ne viennent que s'il les demande.
-import { CreateGenerationResponse, GENERATION_INPUT_MAX, SseEvent } from "@studia/schemas";
+// Un exercice, deux façons de travailler :
+// - « Explique-moi » (STU-023, ADR-0008) : rien n'est montré d'emblée, un indice donne la méthode
+//   de l'étape suivante, le détail et la réponse ne viennent que si l'élève les demande ;
+// - « Guide-moi » (STU-024, ADR-0009) : Studia pose des questions, l'élève trouve. En mode
+//   contrôle, Studia ne donne jamais la réponse.
+import { CreateGenerationResponse, GENERATION_INPUT_MAX } from "@studia/schemas";
 
 definePageMeta({
   middleware: [
@@ -26,11 +28,23 @@ type StartError = "insufficient_credits" | "too_many_active" | "generic";
 const startError = ref<StartError | null>(null);
 const field = useTemplateRef<{ focus: () => void }>("field");
 
+const mode = ref<"solution" | "tutor">("solution");
+const exam = ref(false);
+/** Envoi de l'énoncé en cours (mode « Guide-moi » : la discussion s'ouvre à la réponse de l'API). */
+const starting = ref(false);
+/** Exercice guidé en cours : son premier tour et le flux de la première question. */
+const tutor = ref<{ conversationId: string; streamUrl: string; exam: boolean } | null>(null);
+
 /** L'énoncé envoyé, réaffiché au-dessus des étapes. */
 const statement = ref("");
 const solution = ref<SolutionState>(emptySolution());
 const reveal = ref<Reveal>(hiddenReveal());
 
+const started = computed(() => solution.value.phase !== "idle" || tutor.value !== null);
+const lead = computed(() => {
+  if (!started.value) return t("solver.lead");
+  return t(tutor.value ? "solver.guideLead" : "solver.tryFirst");
+});
 const action = computed(() => nextAction(solution.value, reveal.value));
 const visibleSteps = computed(() => solution.value.steps.slice(0, reveal.value.shown));
 const actionLabel = computed(() => {
@@ -49,47 +63,11 @@ const actionLabel = computed(() => {
 /** Le calcul d'une étape est visible si l'élève l'a demandé, ou s'il est déjà passé à la suite. */
 const workVisible = (index: number) => index < reveal.value.shown - 1 || reveal.value.work;
 
-let source: EventSource | null = null;
-function closeStream() {
-  source?.close();
-  source = null;
-}
-onBeforeUnmount(closeStream);
+const { follow, close: closeStream } = useGenerationStream();
 
 /** Le flux s'est arrêté sans fin annoncée : les étapes déjà reçues restent consultables. */
 function interrupt() {
-  closeStream();
   solution.value = applyEvent(solution.value, { type: "error", code: "interrupted", message: "" });
-}
-
-function follow(streamUrl: string) {
-  const stream = new EventSource(streamUrl);
-  source = stream;
-  let failures = 0;
-
-  const onEvent = (message: Event) => {
-    if (source !== stream) return;
-    // « error » est aussi l'événement natif de coupure : seul un message porte des données.
-    if (!(message instanceof MessageEvent) || typeof message.data !== "string") {
-      // Coupure : le navigateur se reconnecte seul et reprend (Last-Event-ID). On abandonne
-      // si la connexion est refusée ou si les coupures s'enchaînent.
-      failures++;
-      if (stream.readyState === EventSource.CLOSED || failures > 4) interrupt();
-      return;
-    }
-    failures = 0;
-    let data: unknown;
-    try {
-      data = JSON.parse(message.data);
-    } catch {
-      return;
-    }
-    const event = SseEvent.safeParse(data);
-    if (!event.success) return;
-    solution.value = applyEvent(solution.value, event.data);
-    if (event.data.type === "done" || event.data.type === "error") closeStream();
-  };
-  for (const type of ["status", "step", "done", "error"]) stream.addEventListener(type, onEvent);
 }
 
 async function submit() {
@@ -102,14 +80,32 @@ async function submit() {
     return field.value?.focus();
   }
 
+  if (starting.value) return;
+  const guided = mode.value === "tutor";
   statement.value = text;
   reveal.value = hiddenReveal();
-  solution.value = { ...emptySolution(), phase: "starting" };
+  starting.value = true;
+  if (!guided) solution.value = { ...emptySolution(), phase: "starting" };
   try {
+    const body = guided
+      ? { type: "tutor", input: text, exam: exam.value }
+      : { type: "solution", input: text };
     const response = CreateGenerationResponse.parse(
-      await $fetch("/v1/generations", { method: "POST", body: { type: "solution", input: text } }),
+      await $fetch("/v1/generations", { method: "POST", body }),
     );
-    follow(response.streamUrl);
+    if (guided) {
+      tutor.value = {
+        conversationId: response.generationId,
+        streamUrl: response.streamUrl,
+        exam: exam.value,
+      };
+    } else {
+      follow(
+        response.streamUrl,
+        (event) => (solution.value = applyEvent(solution.value, event)),
+        interrupt,
+      );
+    }
     await nextTick();
     document.getElementById("exercice-titre")?.focus();
   } catch (err) {
@@ -119,11 +115,14 @@ async function submit() {
     if (code === "access_required") return navigateTo(localePath("/espace"));
     startError.value =
       code === "insufficient_credits" || code === "too_many_active" ? code : "generic";
+  } finally {
+    starting.value = false;
   }
 }
 
 async function restart() {
   closeStream();
+  tutor.value = null;
   solution.value = emptySolution();
   reveal.value = hiddenReveal();
   input.value = "";
@@ -140,12 +139,12 @@ async function restart() {
           {{ t("solver.title") }}
         </h1>
         <p class="max-w-[44ch] text-statement">
-          {{ solution.phase === "idle" ? t("solver.lead") : t("solver.tryFirst") }}
+          {{ lead }}
         </p>
       </header>
 
       <form
-        v-if="solution.phase === 'idle'"
+        v-if="!started"
         class="flex flex-col gap-4 rounded-card bg-surface p-6 forced-colors:border md:p-8"
         novalidate
         @submit.prevent="submit"
@@ -161,12 +160,49 @@ async function restart() {
           :hint="t('solver.inputHint')"
           :error="inputError"
         />
-        <UiButton type="submit" size="lg" block>{{ t("solver.submit") }}</UiButton>
+        <fieldset class="flex flex-col gap-3">
+          <legend class="mb-3 font-medium text-ink">{{ t("solver.modeLegend") }}</legend>
+          <label class="flex items-start gap-3">
+            <input v-model="mode" type="radio" name="mode" value="solution" class="choice" />
+            <span class="flex flex-col">
+              <span class="font-medium">{{ t("solver.modeExplain") }}</span>
+              <span class="text-sm text-ink-muted">{{ t("solver.modeExplainHint") }}</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-3">
+            <input v-model="mode" type="radio" name="mode" value="tutor" class="choice" />
+            <span class="flex flex-col">
+              <span class="font-medium">{{ t("solver.modeGuide") }}</span>
+              <span class="text-sm text-ink-muted">{{ t("solver.modeGuideHint") }}</span>
+            </span>
+          </label>
+          <!-- Le mode contrôle n'existe que pour « Guide-moi ». -->
+          <label v-if="mode === 'tutor'" class="ml-8 flex items-start gap-3">
+            <input v-model="exam" type="checkbox" name="exam" class="choice" />
+            <span class="flex flex-col">
+              <span class="font-medium">{{ t("solver.exam") }}</span>
+              <span class="text-sm text-ink-muted">{{ t("solver.examHint") }}</span>
+            </span>
+          </label>
+        </fieldset>
+        <UiButton type="submit" size="lg" block :loading="starting">
+          {{ t(mode === "tutor" ? "solver.submitGuide" : "solver.submit") }}
+        </UiButton>
         <!-- Erreur du serveur : région toujours présente, annoncée à son remplissage. -->
         <p aria-live="assertive" class="font-medium text-danger">
           {{ startError ? t(`solver.errors.${startError}`) : "" }}
         </p>
       </form>
+
+      <StudyTutorChat
+        v-else-if="tutor"
+        :key="tutor.conversationId"
+        :conversation-id="tutor.conversationId"
+        :stream-url="tutor.streamUrl"
+        :statement="statement"
+        :exam="tutor.exam"
+        @restart="restart"
+      />
 
       <div v-else class="flex flex-col gap-8">
         <UiCard as="div" class="flex flex-col gap-2">
@@ -218,3 +254,14 @@ async function restart() {
     </div>
   </section>
 </template>
+
+<style scoped>
+/* Cases et boutons radio natifs, à la taille du texte et dans la couleur de la marque. */
+.choice {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.125rem;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+</style>
