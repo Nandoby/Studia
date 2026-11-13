@@ -81,9 +81,9 @@ arrête une boucle ou un script.
   l'appel principal : ce coût est borné par la limite de débit, pas par les crédits (rendus).
   Un plafond de refus par compte (blocage temporaire après des refus répétés) reste à faire.
 - Pour le tuteur, seul le message courant est classé, pas la conversation entière.
-- `moderation_flags` et `input` peuvent révéler une situation personnelle. Aucune route de l'API
-  ne les renvoie aujourd'hui, mais le rôle `studia_app` peut lire toute la ligne de l'élève :
-  restreindre ce droit par colonnes est à faire avec la route d'historique (STU-086, seconde
-  partie). Durée de conservation à fixer avec la politique de rétention et l'analyse d'impact.
+- `moderation_flags` peut révéler une situation personnelle. Le rôle `studia_app` ne peut plus
+  le lire, ni le modèle, les jetons et le coût (migration 0015, droit de lecture colonne par
+  colonne) ; les routes d'historique ne renvoient que le code d'échec. Durée de conservation à
+  fixer avec la politique de rétention et l'analyse d'impact.
 - La sortie du modèle n'est pas modérée à part : elle repose sur les garde-fous du modèle et sur
   les consignes.

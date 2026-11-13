@@ -12,6 +12,7 @@ export {
   type GenerationStartErrorCode,
   type GenerationUsage,
   continueGeneration,
+  failStaleGenerations,
   conversationTurns,
   type ConversationTurn,
 } from "./generation-lifecycle.ts";
