@@ -49,9 +49,15 @@ function fakeStore(
 
 function fakeLlm(
   chunks: string[],
-  options: { stopReason?: "end" | "max_tokens" | "refusal"; fail?: Error } = {},
+  options: {
+    stopReason?: "end" | "max_tokens" | "refusal";
+    fail?: Error;
+    /** Réponse du modèle de modération ; une erreur simule son indisponibilité. */
+    moderation?: string | Error | "refusal" | string[];
+  } = {},
 ) {
   const requests: LlmRequest[] = [];
+  const moderationRequests: LlmRequest[] = [];
   const result: LlmResult = {
     text: chunks.join(""),
     model: MODELS.default,
@@ -68,12 +74,27 @@ function fakeLlm(
       yield done;
     },
     complete: async (request) => {
+      if (request.task === "moderate") {
+        moderationRequests.push(request);
+        const configured = options.moderation ?? '{"verdict":"ok"}';
+        const reply = Array.isArray(configured)
+          ? (configured[moderationRequests.length - 1] ?? "")
+          : configured;
+        if (reply instanceof Error) throw reply;
+        // Usage nul : les coûts attendus dans les tests restent ceux de l'appel principal.
+        return {
+          ...result,
+          text: reply === "refusal" ? "" : reply,
+          stopReason: reply === "refusal" ? "refusal" : "end",
+          usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        };
+      }
       requests.push(request);
       if (options.fail) throw options.fail;
       return result;
     },
   };
-  return { llm, requests };
+  return { llm, requests, moderationRequests };
 }
 
 async function run(
@@ -91,6 +112,15 @@ const usage: GenerationUsage = {
   outputTokens: 500,
   cachedTokens: 2000,
   costMicroEur: 7544,
+};
+
+/** Quand l'appel principal n'a pas abouti, il reste le coût de la modération (nul dans ces tests). */
+const moderationOnly: GenerationUsage = {
+  model: MODELS.default,
+  inputTokens: 0,
+  outputTokens: 0,
+  cachedTokens: 0,
+  costMicroEur: 0,
 };
 
 describe("processGeneration", () => {
@@ -175,7 +205,9 @@ describe("processGeneration", () => {
     const { events, calls } = await run(fake.llm);
 
     expect(events.map((e) => e.type)).toEqual(["status", "step", "error"]);
-    expect(calls).toEqual([["fail", { error: "invalid_output", refund: false }]]);
+    expect(calls).toEqual([
+      ["fail", { error: "invalid_output", refund: false, ...moderationOnly }],
+    ]);
     expect(fake.requests[0]?.signal?.aborted).toBe(true);
   });
 
@@ -197,7 +229,7 @@ describe("processGeneration", () => {
     const { events, calls } = await run(fakeLlm([`${step("a")}\n`], { fail: error }).llm);
 
     expect(events.map((e) => e.type)).toEqual(["status", "step", "error"]);
-    expect(calls).toEqual([["fail", { error: code, refund: false }]]);
+    expect(calls).toEqual([["fail", { error: code, refund: false, ...moderationOnly }]]);
   });
 
   it("échoue proprement sans clé d'API configurée", async () => {
@@ -347,6 +379,126 @@ describe("processGeneration", () => {
       );
       expect(broken.calls[0]).toMatchObject(["fail", { error: "unsupported" }]);
       expect(orphan.requests).toHaveLength(0);
+    });
+  });
+
+  describe("modération (STU-086)", () => {
+    const solution = [`${step("On isole x", "$3x = 15$")}\n`, answer("x = 5")];
+
+    it("classe l'énoncé, balisé, avec le modèle rapide", async () => {
+      const fake = fakeLlm(solution);
+      await run(fake.llm);
+      expect(fake.moderationRequests).toHaveLength(1);
+      expect(fake.moderationRequests[0]).toMatchObject({
+        task: "moderate",
+        messages: [{ role: "user", content: "<texte>\nRésous 3x + 5 = 20\n</texte>" }],
+      });
+    });
+
+    it("contenu refusé : rien n'est montré, échec « moderated », crédit rendu, trace gardée", async () => {
+      const fake = fakeLlm(solution, { moderation: '{"verdict":"blocked","category":"sexual"}' });
+
+      const { events, calls } = await run(fake.llm);
+
+      expect(events).toEqual([
+        { type: "status", status: "running" },
+        { type: "error", code: "moderated", message: "" },
+      ]);
+      expect(calls).toEqual([
+        [
+          "fail",
+          {
+            error: "moderated",
+            refund: true,
+            ...moderationOnly,
+            moderationFlags: ["blocked:sexual"],
+          },
+        ],
+      ]);
+    });
+
+    it("élève en détresse : échec « distress », rien du solveur n'est montré", async () => {
+      const fake = fakeLlm(solution, {
+        moderation: '{"verdict":"distress","category":"self_harm"}',
+      });
+
+      const { events, calls } = await run(fake.llm);
+
+      expect(events.at(-1)).toEqual({ type: "error", code: "distress", message: "" });
+      expect(events.some((e) => e.type === "step")).toBe(false);
+      expect(calls[0]).toMatchObject([
+        "fail",
+        { error: "distress", refund: true, moderationFlags: ["distress"] },
+      ]);
+    });
+
+    it("le modèle de modération refuse de lire le texte : tenu pour refusé", async () => {
+      const { calls } = await run(fakeLlm(solution, { moderation: "refusal" }).llm);
+      expect(calls[0]).toMatchObject([
+        "fail",
+        { error: "moderated", moderationFlags: ["blocked:other"] },
+      ]);
+    });
+
+    it("modération en panne : on répond quand même, en gardant la trace", async () => {
+      const down = await run(fakeLlm(solution, { moderation: new Error("panne") }).llm);
+      expect(down.events.at(-1)).toEqual({ type: "done" });
+      expect(down.calls[0]).toMatchObject([
+        "complete",
+        { moderationFlags: ["moderation_unavailable"] },
+      ]);
+    });
+
+    it("verdict illisible : une seconde tentative, qui suffit quand elle est lisible", async () => {
+      const fake = fakeLlm(solution, { moderation: ["Je réfléchis…", '{"verdict":"ok"}'] });
+
+      const { events } = await run(fake.llm);
+
+      expect(fake.moderationRequests).toHaveLength(2);
+      expect(events.at(-1)).toEqual({ type: "done" });
+    });
+
+    it("verdict illisible deux fois : on ne répond pas, le crédit est rendu", async () => {
+      const fake = fakeLlm(solution, { moderation: "Texte acceptable, je pense." });
+
+      const { events, calls } = await run(fake.llm);
+
+      expect(fake.moderationRequests).toHaveLength(2);
+      expect(events.some((e) => e.type === "step")).toBe(false);
+      expect(events.at(-1)).toEqual({ type: "error", code: "moderation_failed", message: "" });
+      expect(calls[0]).toMatchObject([
+        "fail",
+        { error: "moderation_failed", refund: true, moderationFlags: ["moderation_unreadable"] },
+      ]);
+    });
+
+    it("le verdict prime sur une autre cause d'échec tant que rien n'est montré", async () => {
+      const fake = fakeLlm([""], {
+        stopReason: "refusal",
+        moderation: '{"verdict":"distress","category":"abuse"}',
+      });
+
+      const { events } = await run(fake.llm);
+
+      expect(events.at(-1)).toEqual({ type: "error", code: "distress", message: "" });
+    });
+
+    it("message au tuteur refusé : la réponse du tuteur n'est pas montrée", async () => {
+      const fake = fakeLlm([JSON.stringify({ reply: "Voici…", solved: false })], {
+        moderation: '{"verdict":"blocked","category":"hate"}',
+      });
+
+      const { events, calls } = await run(fake.llm, fakeStore({ type: "tutor" }));
+
+      expect(events.map((e) => e.type)).toEqual(["status", "error"]);
+      expect(calls[0]).toMatchObject(["fail", { error: "moderated", refund: true }]);
+      // Le tuteur attend le verdict : le modèle principal n'est pas appelé pour un texte refusé.
+      expect(fake.requests).toHaveLength(0);
+    });
+
+    it("sans drapeau quand tout va bien", async () => {
+      const { calls } = await run(fakeLlm(solution).llm);
+      expect(calls[0]?.[1]).not.toHaveProperty("moderationFlags");
     });
   });
 });

@@ -107,6 +107,21 @@ export const TUTOR_MAX_REPLIES = 20;
 export const TutorReplyRequest = z.object({ input: studentText(TUTOR_MESSAGE_MAX) });
 export type TutorReplyRequest = z.infer<typeof TutorReplyRequest>;
 
+/**
+ * Verdict de modération d'un texte écrit par l'élève (STU-086, ADR-0010).
+ * - `ok` : on répond normalement ;
+ * - `blocked` : contenu nuisible sans rapport avec un travail scolaire, refus neutre ;
+ * - `distress` : l'élève parle de sa propre détresse ou d'un danger qu'il subit, on affiche un
+ *   message de soutien et des numéros d'aide.
+ */
+export const ModerationVerdict = z.object({
+  verdict: z.enum(["ok", "blocked", "distress"]),
+  category: z
+    .enum(["self_harm", "abuse", "harassment", "sexual", "violence", "illegal", "hate", "other"])
+    .optional(),
+});
+export type ModerationVerdict = z.infer<typeof ModerationVerdict>;
+
 /** Un tour du tuteur, validé avant persistance (`generations.output`) et affichage. */
 export const TutorTurn = z.object({
   reply: z.string().trim().min(1).max(4000),

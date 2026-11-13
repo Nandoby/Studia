@@ -301,7 +301,9 @@
       "insufficient_credits": "Tu as utilisé toutes tes explications de ce mois-ci. Elles reviennent au début du mois prochain.",
       "too_many_active": "Une explication est déjà en cours. Attends qu’elle se termine, puis réessaie.",
       "generic": "L’explication n’a pas pu démarrer. Réessaie dans un instant.",
-      "interrupted": "L’explication s’est arrêtée en route. Tu peux relancer ton exercice."
+      "interrupted": "L’explication s’est arrêtée en route. Tu peux relancer ton exercice.",
+      "moderated": "Studia ne peut pas t’aider sur ce sujet. Envoie un exercice ou une question de cours.",
+      "rate_limited": "Tu vas un peu vite. Attends une minute, puis réessaie."
     },
     "modeLegend": "Comment veux-tu travailler ?",
     "modeExplain": "Explique-moi",
@@ -327,6 +329,15 @@
         "busy": "Studia répond encore à ton message précédent. Réessaie dans un instant."
       }
     },
-    "submitGuide": "Commencer l’exercice"
+    "submitGuide": "Commencer l’exercice",
+    "help": {
+      "title": "Ce que tu écris est important.",
+      "body": "Studia est fait pour les devoirs et ne peut pas t’aider comme il le faudrait. Mais tu n’as pas à garder ça pour toi : des personnes formées pour ça t’écoutent, gratuitement et sans te juger.",
+      "line3114": "Prévention du suicide, jour et nuit",
+      "line119": "Enfance en danger, jour et nuit",
+      "line3018": "Harcèlement et violences en ligne",
+      "emergency": "En cas de danger immédiat, appelle le 15 ou le 112.",
+      "adult": "Tu peux aussi en parler à un adulte en qui tu as confiance : un parent, un professeur, l’infirmière ou le CPE de ton établissement."
+    }
   }
 }

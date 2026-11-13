@@ -24,7 +24,7 @@ useSeoMeta({ title: () => t("solver.metaTitle"), robots: "noindex" });
 
 const input = ref("");
 const inputError = ref<string | undefined>();
-type StartError = "insufficient_credits" | "too_many_active" | "generic";
+type StartError = "insufficient_credits" | "too_many_active" | "rate_limited" | "generic";
 const startError = ref<StartError | null>(null);
 const field = useTemplateRef<{ focus: () => void }>("field");
 
@@ -44,6 +44,14 @@ const started = computed(() => solution.value.phase !== "idle" || tutor.value !=
 const lead = computed(() => {
   if (!started.value) return t("solver.lead");
   return t(tutor.value ? "solver.guideLead" : "solver.tryFirst");
+});
+/** Échec de l'explication : refus de la modération (ADR-0010), ou explication interrompue. */
+const distress = computed(() => solution.value.error === "distress");
+const failure = computed(() => {
+  if (solution.value.phase !== "failed" || distress.value) return "";
+  return t(
+    solution.value.error === "moderated" ? "solver.errors.moderated" : "solver.errors.interrupted",
+  );
 });
 const action = computed(() => nextAction(solution.value, reveal.value));
 const visibleSteps = computed(() => solution.value.steps.slice(0, reveal.value.shown));
@@ -114,7 +122,9 @@ async function submit() {
     const code = apiErrorCode(err);
     if (code === "access_required") return navigateTo(localePath("/espace"));
     startError.value =
-      code === "insufficient_credits" || code === "too_many_active" ? code : "generic";
+      code === "insufficient_credits" || code === "too_many_active" || code === "rate_limited"
+        ? code
+        : "generic";
   } finally {
     starting.value = false;
   }
@@ -233,9 +243,9 @@ async function restart() {
           </div>
         </div>
 
-        <p aria-live="assertive" class="font-medium text-danger">
-          {{ solution.phase === "failed" ? t("solver.errors.interrupted") : "" }}
-        </p>
+        <div role="status"><StudyHelpLines v-if="distress" /></div>
+
+        <p aria-live="assertive" class="font-medium text-danger">{{ failure }}</p>
 
         <div class="flex flex-wrap gap-3">
           <UiButton

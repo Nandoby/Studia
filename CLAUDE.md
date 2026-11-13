@@ -78,6 +78,10 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
 - Tuteur et mode examen (ADR-0009) : un exercice guidé = un premier tour `tutor` (énoncé, mode
   examen, un crédit) puis des messages rattachés par `conversation_id` (`continueGeneration`,
   sans crédit, 20 au plus). La réponse du tuteur (`TutorTurn`) est validée en entier avant affichage.
+- Modération (ADR-0010) : tout texte de l'élève est classé par le worker (`moderate`, modèle
+  rapide) ; rien n'est publié avant le verdict, un verdict illisible vaut refus de répondre. `blocked` → refus neutre,
+  `distress` → message de soutien et numéros d'aide (`StudyHelpLines`), jamais d'alerte automatique.
+  Limite de débit par compte sur la création de générations.
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via
