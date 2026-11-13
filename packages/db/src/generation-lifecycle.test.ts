@@ -9,6 +9,7 @@ import {
   continueGeneration,
   conversationTurns,
   failGeneration,
+  failStaleGenerations,
   GenerationStartError,
   startGeneration,
 } from "./generation-lifecycle.ts";
@@ -237,7 +238,7 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
       const other = await newUser();
       const id = await start(user);
       const seen = await withUser(apiDb, other, (tx) =>
-        tx.select().from(generations).where(eq(generations.id, id)),
+        tx.select({ id: generations.id }).from(generations).where(eq(generations.id, id)),
       );
       expect(seen).toEqual([]);
     });
@@ -521,6 +522,72 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
       await db.delete(generations).where(eq(generations.id, root));
 
       expect(await db.select().from(generations).where(eq(generations.id, id))).toHaveLength(0);
+    });
+  });
+
+  describe("balai des générations bloquées (STU-086)", () => {
+    const age = (id: string, minutes: number) =>
+      db
+        .update(generations)
+        .set({ createdAt: sql`now() - make_interval(mins => ${minutes})` })
+        .where(eq(generations.id, id));
+
+    it("clôt et rembourse ce qui est bloqué depuis trop longtemps, et seulement cela", async () => {
+      const user = await newUser();
+      const queued = await start(user);
+      const running = await start(user);
+      await claimGeneration(db, running);
+      const recent = await start(user);
+      await age(queued, 20);
+      await age(running, 20);
+
+      const failed = await failStaleGenerations(db);
+
+      expect(failed).toEqual(expect.arrayContaining([queued, running]));
+      expect(failed).not.toContain(recent);
+      expect(await generation(queued)).toMatchObject({ status: "failed", error: "timeout" });
+      expect((await generation(recent)).status).toBe("queued");
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+
+    it("ne touche pas une génération terminée, et ne rembourse pas deux fois", async () => {
+      const user = await newUser();
+      const done = await start(user);
+      await claimGeneration(db, done);
+      await completeGeneration(db, done, { ...usage, output: {} });
+      const stuck = await start(user);
+      await age(done, 20);
+      await age(stuck, 20);
+
+      await failStaleGenerations(db);
+      await failStaleGenerations(db);
+
+      expect((await generation(done)).status).toBe("succeeded");
+      expect(await balance(user)).toBe(FREE_CREDITS - 1);
+    });
+  });
+
+  describe("lecture par l'élève, colonne par colonne (STU-086)", () => {
+    it("lit ses générations sans les traces de modération ni les coûts", async () => {
+      const user = await newUser();
+      const id = await start(user);
+      await claimGeneration(db, id);
+      await failGeneration(db, id, { error: "distress", moderationFlags: ["distress"] });
+
+      const visible = await withUser(apiDb, user, (tx) =>
+        tx
+          .select({ id: generations.id, status: generations.status, error: generations.error })
+          .from(generations)
+          .where(eq(generations.id, id)),
+      );
+      expect(visible).toEqual([{ id, status: "failed", error: "distress" }]);
+
+      for (const column of ["moderation_flags", "cost_micro_eur", "model", "input_tokens"]) {
+        const read = withUser(apiDb, user, (tx) =>
+          tx.execute(sql`select ${sql.identifier(column)} from generations where id = ${id}`),
+        );
+        await expect(read, column).rejects.toThrow();
+      }
     });
   });
 });

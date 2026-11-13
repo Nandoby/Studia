@@ -15,6 +15,7 @@ import {
   generationCreateRoutes,
   type GenerationQueue,
 } from "./modules/platform/generation-create.ts";
+import { generationHistoryRoutes } from "./modules/platform/generation-history.ts";
 import { generationRoutes } from "./modules/platform/generation-stream.ts";
 
 export const API_VERSION = pkg.version;
@@ -89,6 +90,7 @@ export function createApp(deps: AppDeps) {
     generationCreateRoutes({ ...deps, rateLimit: (key, rule) => deps.consent.allow(key, rule) }),
   );
   app.route("/v1/generations", generationRoutes(deps));
+  app.route("/v1/generations", generationHistoryRoutes(deps));
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((err, c) => {

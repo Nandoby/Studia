@@ -232,3 +232,27 @@ export async function failGeneration(
     return true;
   });
 }
+
+/**
+ * Générations restées en attente ou en cours trop longtemps (worker arrêté en plein travail) :
+ * elles passent en échec (`timeout`) et le crédit réservé est rendu. Renvoie leurs identifiants,
+ * pour prévenir les flux encore ouverts. Sans danger si plusieurs workers le font en même temps :
+ * `failGeneration` ne clôt et ne rembourse qu'une fois.
+ */
+export async function failStaleGenerations(db: Db, olderThanMinutes = 15): Promise<string[]> {
+  const stale = await db
+    .select({ id: generations.id })
+    .from(generations)
+    .where(
+      and(
+        sql`${generations.status} in ('queued', 'running')`,
+        sql`${generations.createdAt} < now() - make_interval(mins => ${olderThanMinutes})`,
+      ),
+    )
+    .limit(500);
+  const failed: string[] = [];
+  for (const { id } of stale) {
+    if (await failGeneration(db, id, { error: "timeout" })) failed.push(id);
+  }
+  return failed;
+}

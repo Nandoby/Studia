@@ -154,6 +154,43 @@ export const Solution = z.object({
 });
 export type Solution = z.infer<typeof Solution>;
 
+const ExerciseStatus = z.enum(["queued", "running", "succeeded", "failed", "canceled"]);
+
+/** Un exercice dans l'historique de l'élève (GET /v1/generations) : solution ou exercice guidé. */
+export const ExerciseSummary = z.object({
+  id: z.uuid(),
+  type: z.enum(["solution", "tutor"]),
+  exam: z.boolean(),
+  status: ExerciseStatus,
+  /** Début de l'énoncé, pour le reconnaître dans la liste. */
+  excerpt: z.string(),
+  createdAt: z.string(),
+});
+export type ExerciseSummary = z.infer<typeof ExerciseSummary>;
+
+export const ExerciseList = z.object({ exercises: z.array(ExerciseSummary) });
+export type ExerciseList = z.infer<typeof ExerciseList>;
+
+/**
+ * Un exercice à réafficher (GET /v1/generations/:id) : l'énoncé, puis la solution ou les
+ * échanges avec le tuteur. `pending` : une réponse est encore en cours, à suivre sur son flux.
+ */
+export const ExerciseDetail = z.object({
+  id: z.uuid(),
+  type: z.enum(["solution", "tutor"]),
+  exam: z.boolean(),
+  status: ExerciseStatus,
+  input: z.string(),
+  createdAt: z.string(),
+  /** Code d'échec du premier tour (`moderated`, `distress`, `timeout`…), sinon null. */
+  error: z.string().nullable(),
+  solution: Solution.nullable(),
+  /** Exercice guidé : chaque tour abouti, l'énoncé d'abord (`input` vide pour lui). */
+  turns: z.array(z.object({ input: z.string(), reply: z.string(), solved: z.boolean() })),
+  pending: CreateGenerationResponse.nullable(),
+});
+export type ExerciseDetail = z.infer<typeof ExerciseDetail>;
+
 /** Événements diffusés sur GET /v1/generations/:id/stream (SSE). */
 export const SseEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status"), status: z.enum(["queued", "running"]) }),

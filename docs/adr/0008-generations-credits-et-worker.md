@@ -99,9 +99,11 @@ passe par ce composant.
 - Le worker a besoin de `DATABASE_URL` (rôle propriétaire) et de `REDIS_URL`. Sans clé d'API, il
   démarre et les générations échouent avec remboursement.
 - **Pas de rejeu automatique** d'un job : rejouer rappellerait le modèle. Une génération dont le
-  worker meurt en cours reste « running » : un balai périodique est à écrire (STU-086). En
-  attendant, une génération de plus de 15 minutes ne compte plus dans la limite de générations
-  en cours (migration 0012), pour ne pas bloquer le compte.
+  worker meurt en cours est close par le **balai** du worker (STU-086) : au démarrage puis toutes
+  les cinq minutes, ce qui est en attente ou en cours depuis plus de 15 minutes passe en échec
+  (`timeout`), le crédit est rendu et le flux reçoit la fin.
+- **Historique** (STU-086) : `GET /v1/generations` (les 20 derniers exercices) et
+  `GET /v1/generations/:id` (énoncé, solution ou échanges, réponse encore en cours), lus sous RLS.
 - **Pas d'escalade automatique** vers un modèle supérieur après une réponse inexploitable : les
   étapes sont déjà affichées. À traiter avec STU-086.
 - L'énoncé n'est pas modéré avant l'appel (STU-086) ; le mode examen arrive avec STU-024.
