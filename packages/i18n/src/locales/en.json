@@ -301,7 +301,9 @@
       "insufficient_credits": "You’ve used all your explanations for this month. They come back at the start of next month.",
       "too_many_active": "An explanation is already running. Wait for it to finish, then try again.",
       "generic": "The explanation couldn’t start. Try again in a moment.",
-      "interrupted": "The explanation stopped along the way. You can start your exercise again."
+      "interrupted": "The explanation stopped along the way. You can start your exercise again.",
+      "moderated": "Studia can’t help with this. Send an exercise or a question about your lessons.",
+      "rate_limited": "You’re going a bit fast. Wait a minute, then try again."
     },
     "modeLegend": "How do you want to work?",
     "modeExplain": "Explain it to me",
@@ -327,6 +329,15 @@
         "busy": "Studia is still answering your previous message. Try again in a moment."
       }
     },
-    "submitGuide": "Start the exercise"
+    "submitGuide": "Start the exercise",
+    "help": {
+      "title": "What you’re writing matters.",
+      "body": "Studia is made for schoolwork and can’t help you the way you deserve here. But you don’t have to keep this to yourself: trained people will listen, for free and without judging you.",
+      "line3114": "Suicide prevention, day and night (France)",
+      "line119": "Children in danger, day and night (France)",
+      "line3018": "Bullying and online violence (France)",
+      "emergency": "If you are in immediate danger, call 15 or 112.",
+      "adult": "You can also talk to an adult you trust: a parent, a teacher, the school nurse or a counsellor."
+    }
   }
 }

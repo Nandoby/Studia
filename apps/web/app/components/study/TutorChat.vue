@@ -21,7 +21,7 @@ const { follow } = useGenerationStream();
 const state = ref<TutorState>(startedTutor());
 const draft = ref("");
 const draftError = ref<string | undefined>();
-type SendError = "busy" | "reply";
+type SendError = "busy" | "reply" | "rate_limited";
 const sendError = ref<SendError | null>(null);
 /** Limite de messages atteinte : l'exercice ne peut plus continuer. */
 const full = ref(false);
@@ -34,11 +34,23 @@ const neverStarted = computed(
   () => state.value.phase === "failed" && state.value.messages.length === 0,
 );
 
-/** Réponse non arrivée : le message de l'élève retourne dans la saisie. */
+/** Modération (ADR-0010) : refus neutre, ou message de soutien si l'élève parle de sa détresse. */
+const distress = computed(() => state.value.error === "distress");
+const moderated = computed(() => state.value.error === "moderated");
+const notice = computed(() => {
+  if (distress.value) return "";
+  if (moderated.value) return t("solver.errors.moderated");
+  if (neverStarted.value) return t("solver.errors.interrupted");
+  if (sendError.value === "rate_limited") return t("solver.errors.rate_limited");
+  return sendError.value ? t(`solver.tutor.errors.${sendError.value}`) : "";
+});
+
+/** Réponse non arrivée : le message de l'élève retourne dans la saisie, sauf s'il a été écarté. */
 function giveBack(next: TutorState, error: SendError | null = "reply") {
   state.value = next;
   if (next.unsent !== null) draft.value = next.unsent;
-  if (next.phase === "failed" && next.messages.length > 0) sendError.value = error;
+  const refused = next.error === "moderated" || next.error === "distress";
+  if (next.phase === "failed" && next.messages.length > 0 && !refused) sendError.value = error;
 }
 
 function listen(streamUrl: string) {
@@ -79,7 +91,8 @@ async function send() {
       full.value = true;
       return giveBack(failTutorTurn(state.value), null);
     }
-    giveBack(failTutorTurn(state.value), code === "too_many_active" ? "busy" : "reply");
+    const error = code === "too_many_active" ? "busy" : code === "rate_limited" ? code : "reply";
+    giveBack(failTutorTurn(state.value), error);
   }
 }
 </script>
@@ -148,16 +161,10 @@ async function send() {
       </UiButton>
     </form>
 
+    <div role="status"><StudyHelpLines v-if="distress" /></div>
+
     <!-- Erreurs : région toujours présente, annoncée à son remplissage. -->
-    <p aria-live="assertive" class="font-medium text-danger">
-      {{
-        neverStarted
-          ? t("solver.errors.interrupted")
-          : sendError
-            ? t(`solver.tutor.errors.${sendError}`)
-            : ""
-      }}
-    </p>
+    <p aria-live="assertive" class="font-medium text-danger">{{ notice }}</p>
 
     <UiButton variant="secondary" size="lg" class="self-start" @click="emit('restart')">
       {{ t("solver.restart") }}

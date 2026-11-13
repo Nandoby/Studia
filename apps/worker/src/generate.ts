@@ -8,6 +8,10 @@ import type { GenerationEventBus } from "@studia/events";
 import {
   costMicroEur,
   LlmError,
+  MODERATION_PROMPT,
+  moderationFlag,
+  moderationUserMessage,
+  parseModeration,
   parseTutorTurn,
   SOLUTION_PROMPT,
   SolutionStreamParser,
@@ -19,7 +23,7 @@ import {
   type SolutionItem,
   type TutorExchange,
 } from "@studia/prompts";
-import { TutorTurn, type SseEvent } from "@studia/schemas";
+import { TutorTurn, type ModerationVerdict, type SseEvent } from "@studia/schemas";
 
 /** Accès à la base, injecté : les fonctions de `@studia/db` en production, un faux en test. */
 export interface GenerationStore {
@@ -46,12 +50,26 @@ export interface GenerateDeps {
  * Jamais le message d'origine : il pourrait citer l'énoncé.
  */
 export type GenerationFailure =
-  "unsupported" | "llm_unavailable" | "llm_busy" | "refused" | "truncated" | "invalid_output";
+  | "unsupported"
+  | "llm_unavailable"
+  | "llm_busy"
+  | "refused"
+  | "truncated"
+  | "invalid_output"
+  /** Modération (ADR-0010) : contenu refusé, ou élève en détresse à orienter vers de l'aide. */
+  | "moderated"
+  | "distress"
+  /** Le verdict de modération est resté illisible : on ne répond pas, l'élève peut réessayer. */
+  | "moderation_failed";
 
 /** Une solution de dix étapes tient largement dans cette limite, réflexion comprise. */
 const MAX_TOKENS = 6000;
 /** Un message du tuteur fait quelques phrases. */
 const TUTOR_MAX_TOKENS = 1500;
+/** Le verdict de modération tient en une ligne ; au-delà de ce délai, on répond sans lui. */
+const MODERATION_MAX_TOKENS = 200;
+const MODERATION_ATTEMPTS = 2;
+const MODERATION_TIMEOUT_MS = 15_000;
 const FAIL_ATTEMPTS = 3;
 
 class Failure extends Error {
@@ -103,9 +121,9 @@ interface RunContext {
 type Runner = (ctx: RunContext) => Promise<{ usage: GenerationUsage; output: unknown }>;
 
 /** Annule l'appel au modèle au délai maximal ; `abort` permet aussi de l'arrêter plus tôt. */
-async function withTimeout<T>(deps: GenerateDeps, call: (abort: AbortController) => Promise<T>) {
+async function withTimeout<T>(ms: number, call: (abort: AbortController) => Promise<T>) {
   const abort = new AbortController();
-  const timeout = setTimeout(() => abort.abort(), deps.timeoutMs ?? 90_000);
+  const timeout = setTimeout(() => abort.abort(), ms);
   try {
     return await call(abort);
   } finally {
@@ -127,7 +145,7 @@ const runSolution: Runner = async ({ deps, llm, input, show }) => {
 
   // Lecture arrêtée dès que la réponse devient inexploitable : inutile de payer la suite
   // d'une réponse qu'on rejettera.
-  const result = await withTimeout(deps, async (abort) => {
+  const result = await withTimeout(deps.timeoutMs ?? 90_000, async (abort) => {
     let done: LlmResult | null = null;
     const stream = llm.stream({
       task: "solution",
@@ -173,7 +191,7 @@ const runTutor: Runner = async ({ deps, llm, generation, input, show }) => {
     if (history.length === 0) throw new Failure("unsupported");
   }
 
-  const result = await withTimeout(deps, (abort) =>
+  const result = await withTimeout(deps.timeoutMs ?? 90_000, (abort) =>
     llm.complete({
       task: "tutor",
       system: TUTOR_PROMPT.system(generation.examMode),
@@ -198,6 +216,78 @@ const runTutor: Runner = async ({ deps, llm, generation, input, show }) => {
   return { usage, output: turn };
 };
 
+interface Moderation {
+  /** « unreadable » : aucun verdict lisible malgré une seconde tentative. */
+  outcome: ModerationVerdict["verdict"] | "unreadable";
+  /** Coût des appels de modération, ajouté à celui de la génération. Null si aucun n'a abouti. */
+  usage: GenerationUsage | null;
+  /** Trace enregistrée sur la génération ; vide quand tout va bien. */
+  flags: string[];
+}
+
+/**
+ * Modération de ce que l'élève a écrit (ADR-0010). Ne lève jamais.
+ * - Verdict illisible ou tronqué : une seconde tentative, puis on ne répond pas. Un texte ne doit
+ *   pas pouvoir se faire accepter en brouillant la réponse du modèle de modération.
+ * - Le modèle de modération refuse de lire le texte : tenu pour refusé.
+ * - Panne ou délai dépassé (rien que l'élève puisse provoquer) : on répond quand même, le modèle
+ *   principal garde ses propres garde-fous, et on en garde la trace.
+ */
+async function moderate(deps: GenerateDeps, llm: LlmClient, input: string): Promise<Moderation> {
+  let usage: GenerationUsage | null = null;
+  try {
+    for (let attempt = 1; attempt <= MODERATION_ATTEMPTS; attempt++) {
+      const result = await withTimeout(
+        Math.min(deps.timeoutMs ?? MODERATION_TIMEOUT_MS, MODERATION_TIMEOUT_MS),
+        (abort) =>
+          llm.complete({
+            task: "moderate",
+            system: MODERATION_PROMPT.system,
+            messages: [{ role: "user", content: moderationUserMessage(input) }],
+            maxTokens: MODERATION_MAX_TOKENS,
+            signal: abort.signal,
+          }),
+      );
+      usage = totalUsage(usageOf(result), usage) ?? null;
+      const verdict: ModerationVerdict | null =
+        result.stopReason === "refusal"
+          ? { verdict: "blocked", category: "other" }
+          : result.stopReason === "end"
+            ? parseModeration(result.text)
+            : null;
+      if (verdict) {
+        const flags = verdict.verdict === "ok" ? [] : [moderationFlag(verdict)];
+        return { outcome: verdict.verdict, usage, flags };
+      }
+    }
+    return { outcome: "unreadable", usage, flags: ["moderation_unreadable"] };
+  } catch {
+    return { outcome: "ok", usage, flags: ["moderation_unavailable"] };
+  }
+}
+
+/** L'échec à déclarer quand la modération s'oppose à la réponse ; null si elle l'autorise. */
+function refusalOf({ outcome }: Moderation): Failure | null {
+  if (outcome === "ok") return null;
+  if (outcome === "unreadable") return new Failure("moderation_failed");
+  return new Failure(outcome === "distress" ? "distress" : "moderated");
+}
+
+/** Coût total d'une génération : l'appel principal, s'il a eu lieu, plus la modération. */
+function totalUsage(
+  main: GenerationUsage | undefined,
+  moderation: GenerationUsage | null | undefined,
+): GenerationUsage | undefined {
+  if (!main || !moderation) return main ?? moderation ?? undefined;
+  return {
+    model: main.model,
+    inputTokens: main.inputTokens + moderation.inputTokens,
+    outputTokens: main.outputTokens + moderation.outputTokens,
+    cachedTokens: main.cachedTokens + moderation.cachedTokens,
+    costMicroEur: main.costMicroEur + moderation.costMicroEur,
+  };
+}
+
 const RUNNERS: Partial<Record<ClaimedGeneration["type"], Runner>> = {
   solution: runSolution,
   tutor: runTutor,
@@ -219,6 +309,7 @@ export async function processGeneration(deps: GenerateDeps, generationId: string
   if (!generation) return;
   const publish = (event: SseEvent) => deps.events.publish(generationId, event);
   let shown = 0;
+  let moderation: Promise<Moderation> | null = null;
 
   try {
     await publish({ type: "status", status: "running" });
@@ -226,17 +317,32 @@ export async function processGeneration(deps: GenerateDeps, generationId: string
     if (!run || !generation.input) throw new Failure("unsupported");
     if (!deps.llm) throw new Failure("llm_unavailable");
 
-    const { usage, output } = await run({
+    // La modération part en parallèle de la réponse, pour ne pas retarder la première étape du
+    // solveur. Le tuteur répond en un seul bloc : pour lui, on attend le verdict avant d'appeler
+    // le modèle principal, sinon un texte refusé coûterait une réponse entière.
+    const verdict = (moderation = moderate(deps, deps.llm, generation.input));
+    const allowed = async () => {
+      const refusal = refusalOf(await verdict);
+      if (refusal) throw refusal;
+    };
+    if (generation.type !== "solution") await allowed();
+    const { usage: mainUsage, output } = await run({
       deps,
       llm: deps.llm,
       generation,
       input: generation.input,
-      // Tout ce qui est montré à l'élève passe par ici : c'est ce qui décide du remboursement.
+      // Tout ce qui est montré à l'élève passe par ici : rien avant le verdict de modération,
+      // et c'est ce qui décide du remboursement.
       show: async (event) => {
+        await allowed();
         await publish(event);
         shown++;
       },
     });
+    // Même si rien n'a été montré : une génération n'aboutit jamais contre le verdict.
+    await allowed();
+    const { usage: moderationUsage, flags } = await verdict;
+    const usage = totalUsage(mainUsage, moderationUsage) ?? mainUsage;
     await publish({
       type: "usage",
       inputTokens: usage.inputTokens,
@@ -245,7 +351,8 @@ export async function processGeneration(deps: GenerateDeps, generationId: string
     });
     // La base d'abord : quand l'élève reçoit « done », la génération est bien enregistrée.
     // Faux si elle a été close entre-temps : rien à annoncer, le flux lira l'état en base.
-    if (await deps.store.complete(generationId, { ...usage, output })) {
+    const result = { ...usage, output, ...(flags.length > 0 ? { moderationFlags: flags } : {}) };
+    if (await deps.store.complete(generationId, result)) {
       await publish({ type: "done" });
     }
   } catch (err) {
@@ -256,13 +363,19 @@ export async function processGeneration(deps: GenerateDeps, generationId: string
         JSON.stringify({ level: "error", job: "generate", name: (err as Error)?.name ?? "?" }),
       );
     }
+    const moderated = moderation ? await moderation : null;
+    // Si rien n'a été montré, le verdict de modération prime sur une autre cause d'échec : un
+    // élève en détresse doit voir le message de soutien, pas « la réponse n'est pas arrivée ».
+    const refusal = moderated && shown === 0 ? refusalOf(moderated) : null;
+    const code = refusal?.code ?? failure.code;
     const closed = await failWithRetry(deps, generationId, {
-      error: failure.code,
+      error: code,
       refund: shown === 0,
-      ...failure.usage,
+      ...totalUsage(failure.usage, moderated?.usage),
+      ...(moderated && moderated.flags.length > 0 ? { moderationFlags: moderated.flags } : {}),
     });
     // Faux : la génération était déjà close (par exemple réussie, « done » non publié).
-    if (closed) await publish({ type: "error", code: failure.code, message: "" }).catch(() => {});
+    if (closed) await publish({ type: "error", code, message: "" }).catch(() => {});
   }
 }
 

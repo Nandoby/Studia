@@ -185,7 +185,7 @@ export interface GenerationUsage {
 export async function completeGeneration(
   db: Db,
   id: string,
-  result: GenerationUsage & { output: unknown },
+  result: GenerationUsage & { output: unknown; moderationFlags?: string[] },
 ): Promise<boolean> {
   const rows = await db
     .update(generations)
@@ -202,6 +202,8 @@ export interface GenerationFailureRecord extends Partial<GenerationUsage> {
    * une réponse volontairement cassée à la fin donnerait des solutions gratuites.
    */
   refund?: boolean;
+  /** Verdict de modération quand il a causé l'échec (ADR-0010) : `blocked:sexual`… */
+  moderationFlags?: string[];
 }
 
 /**

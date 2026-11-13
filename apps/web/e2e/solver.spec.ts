@@ -220,3 +220,86 @@ test("tuteur : la limite de messages ferme la saisie", async ({ page }) => {
   await expect(page.getByLabel(fr.solver.tutor.replyLabel)).toBeHidden();
   expect(sent).toHaveLength(1);
 });
+
+// --- Modération et limite de débit (STU-086).
+async function mockFailure(page: Page, code: string) {
+  const generationId = randomUUID();
+  const streamUrl = `/v1/generations/${generationId}/stream`;
+  await page.route("**/v1/generations", (route) =>
+    route.fulfill({ status: 202, json: { generationId, streamUrl } }),
+  );
+  await page.route(`**${streamUrl}`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: sse([
+        { type: "status", status: "running" },
+        { type: "error", code, message: "" },
+      ]),
+    }),
+  );
+}
+
+test("modération : un élève en détresse voit un message de soutien et les numéros d'aide", async ({
+  page,
+}) => {
+  await mockFailure(page, "distress");
+  await openSolver(page);
+  await page.getByLabel(fr.solver.inputLabel).fill("un texte qui n'est pas un exercice");
+  await page.getByRole("button", { name: fr.solver.submit }).click();
+
+  await expect(page.getByRole("heading", { name: fr.solver.help.title })).toBeVisible();
+  for (const number of ["3114", "119", "3018"]) {
+    await expect(page.getByRole("link", { name: number, exact: true })).toHaveAttribute(
+      "href",
+      `tel:${number}`,
+    );
+  }
+  // Ni message d'erreur, ni étape : seulement l'aide et la possibilité de reprendre.
+  await expect(page.getByText(fr.solver.errors.interrupted)).toBeHidden();
+  await expect(page.getByRole("button", { name: fr.solver.restart })).toBeVisible();
+  await expectNoA11yViolations(page);
+});
+
+test("modération : un contenu refusé reçoit un refus neutre", async ({ page }) => {
+  await mockFailure(page, "moderated");
+  await openSolver(page);
+  await page.getByLabel(fr.solver.inputLabel).fill("un texte refusé");
+  await page.getByRole("button", { name: fr.solver.submit }).click();
+
+  await expect(page.getByText(fr.solver.errors.moderated)).toBeVisible();
+  await expect(page.getByRole("heading", { name: fr.solver.help.title })).toBeHidden();
+});
+
+test("tuteur : un message écarté par la modération n'est pas rendu à l'élève", async ({ page }) => {
+  await mockTutor(page, [
+    reply("Par quoi commencerais-tu ?", 0),
+    [{ type: "error", code: "distress", message: "" }],
+  ]);
+  await openSolver(page);
+  await page.getByLabel(fr.solver.inputLabel).fill(STATEMENT);
+  await page.getByRole("radio", { name: fr.solver.modeGuide }).check();
+  await page.getByRole("button", { name: fr.solver.submitGuide }).click();
+  await expect(page.getByText("Par quoi commencerais-tu ?")).toBeVisible();
+
+  const field = page.getByLabel(fr.solver.tutor.replyLabel);
+  await field.fill("un message de détresse");
+  await page.getByRole("button", { name: fr.solver.tutor.send }).click();
+
+  await expect(page.getByRole("heading", { name: fr.solver.help.title })).toBeVisible();
+  await expect(field).toHaveValue("");
+  await expect(page.getByText("un message de détresse")).toBeHidden();
+  // L'exercice peut reprendre ensuite.
+  await expect(field).toBeEditable();
+  await expectNoA11yViolations(page);
+});
+
+test("limite de débit : l'élève est invité à patienter", async ({ page }) => {
+  await page.route("**/v1/generations", (route) =>
+    route.fulfill({ status: 429, json: { error: "rate_limited" } }),
+  );
+  await openSolver(page);
+  await page.getByLabel(fr.solver.inputLabel).fill(STATEMENT);
+  await page.getByRole("button", { name: fr.solver.submit }).click();
+  await expect(page.getByText(fr.solver.errors.rate_limited)).toBeVisible();
+});

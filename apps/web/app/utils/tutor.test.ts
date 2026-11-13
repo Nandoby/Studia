@@ -18,6 +18,7 @@ describe("fil du tuteur", () => {
       phase: "ready",
       messages: [{ from: "tutor", text: "Par quoi commences-tu ?" }],
       unsent: null,
+      error: null,
     });
   });
 
@@ -44,6 +45,7 @@ describe("fil du tuteur", () => {
       phase: "failed",
       messages: [{ from: "tutor", text: "?" }],
       unsent: "x = 4",
+      error: "invalid_output",
     });
     expect(sendTutorMessage(state, "x = 4").phase).toBe("waiting");
   });
@@ -53,8 +55,22 @@ describe("fil du tuteur", () => {
       phase: "failed",
       messages: [],
       unsent: null,
+      error: "invalid_output",
     });
     expect(failTutorTurn(startedTutor()).phase).toBe("failed");
+  });
+
+  it("ne rend pas à l'élève un message écarté par la modération", () => {
+    for (const code of ["moderated", "distress"]) {
+      let state = applyTutorEvent(startedTutor(), tutor("?"));
+      state = applyTutorEvent(sendTutorMessage(state, "texte refusé"), {
+        type: "error",
+        code,
+        message: "",
+      });
+      expect(state).toMatchObject({ phase: "failed", unsent: null, error: code });
+      expect(state.messages).toHaveLength(1);
+    }
   });
 
   it("ignore les événements hors attente et ceux du solveur", () => {

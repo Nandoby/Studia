@@ -180,6 +180,58 @@ describe.skipIf(!baseUrl)("POST /v1/generations (STU-023)", () => {
     expect(await balance(user)).toBe(30);
   });
 
+  describe("limite de débit par compte (STU-086)", () => {
+    /** Limiteur en mémoire, à la place de la table partagée. */
+    function limited() {
+      const hits = new Map<string, number>();
+      return new Hono().route(
+        "/v1/generations",
+        generationCreateRoutes({
+          auth,
+          apiDb: apiPool.db,
+          queue: { enqueue: async () => {} },
+          rateLimit: async (key, rule) => {
+            const count = (hits.get(key) ?? 0) + 1;
+            hits.set(key, count);
+            return count <= rule.max;
+          },
+        }),
+      );
+    }
+    const send = (target: Hono, userId: string, path = "/v1/generations", body: unknown = {}) =>
+      target.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-test-user": userId },
+        body: JSON.stringify(body),
+      });
+
+    it("répond 429 après dix créations dans la minute, sans toucher aux crédits", async () => {
+      const user = await newUser();
+      const target = limited();
+      // Demandes invalides : elles comptent dans le débit sans rien créer.
+      for (let i = 0; i < 10; i++) expect((await send(target, user)).status).toBe(422);
+
+      const res = await send(target, user, "/v1/generations", { type: "solution", input: "x" });
+
+      expect(res.status).toBe(429);
+      expect(await errorOf(res)).toBe("rate_limited");
+      expect(await balance(user)).toBe(0);
+    });
+
+    it("compte chaque élève séparément, et les messages au tuteur à part", async () => {
+      const busy = await newUser();
+      const other = await newUser();
+      const target = limited();
+      for (let i = 0; i < 11; i++) await send(target, busy);
+
+      expect((await send(target, other)).status).toBe(422);
+      const reply = await send(target, busy, `/v1/generations/${randomUUID()}/replies`, {
+        input: "x",
+      });
+      expect(reply.status).toBe(404);
+    });
+  });
+
   describe("exercice guidé par le tuteur (STU-024)", () => {
     const reply = (userId: string | null, conversationId: string, body: unknown) =>
       app.request(`/v1/generations/${conversationId}/replies`, {

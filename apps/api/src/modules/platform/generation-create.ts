@@ -25,7 +25,25 @@ export interface GenerationCreateDeps {
   /** Connexion studia_api : accès, solde et création passent par la base, sous `withUser`. */
   apiDb: Db;
   queue: GenerationQueue;
+  /**
+   * Limiteur de débit partagé entre instances : vrai si la requête est autorisée. Absent dans
+   * les tests qui ne le concernent pas.
+   */
+  rateLimit?: (key: string, rule: { windowMs: number; max: number }) => Promise<boolean>;
 }
+
+/**
+ * Débit par compte (STU-086). Les crédits bornent déjà le nombre d'explications ; ces limites
+ * arrêtent une boucle ou un script avant qu'il n'occupe la file et la base. Pas de limite par
+ * IP ici : ces routes exigent une session, et la création de comptes est déjà limitée par IP.
+ */
+const RATE_RULES = {
+  start: [
+    { windowMs: 60_000, max: 10 },
+    { windowMs: 3_600_000, max: 60 },
+  ],
+  reply: [{ windowMs: 60_000, max: 30 }],
+} as const;
 
 const STATUS: Record<GenerationStartError["code"], ContentfulStatusCode> = {
   access_required: 403,
@@ -75,7 +93,18 @@ export function generationCreateRoutes(deps: GenerationCreateDeps) {
     return c.json(response, 202);
   }
 
+  /** Vrai si l'élève dépasse le débit autorisé. Avant toute validation : tout appel compte. */
+  async function tooFast(c: Context<AuthedEnv>, kind: keyof typeof RATE_RULES) {
+    if (!deps.rateLimit) return false;
+    for (const rule of RATE_RULES[kind]) {
+      const key = `generation:${kind}:${rule.windowMs}:${c.get("userId")}`;
+      if (!(await deps.rateLimit(key, rule))) return true;
+    }
+    return false;
+  }
+
   routes.post("/", async (c) => {
+    if (await tooFast(c, "start")) return c.json({ error: "rate_limited" }, 429);
     const body: unknown = await c.req.json().catch(() => null);
     const parsed = CreateGenerationRequest.safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_input" }, 422);
@@ -88,6 +117,7 @@ export function generationCreateRoutes(deps: GenerationCreateDeps) {
    * réponse du tuteur se lit sur le flux de la nouvelle génération.
    */
   routes.post("/:id/replies", async (c) => {
+    if (await tooFast(c, "reply")) return c.json({ error: "rate_limited" }, 429);
     const conversationId = c.req.param("id");
     // Même réponse pour « inconnue » et « à quelqu'un d'autre » : on ne révèle pas l'existence.
     if (!UUID.test(conversationId)) return c.json({ error: "conversation_not_found" }, 404);
