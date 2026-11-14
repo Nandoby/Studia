@@ -141,6 +141,9 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
   { fg: "focus", bg: "paper", min: MIN_UI_CONTRAST, usage: "anneau de focus" },
   { fg: "focus", bg: "surface", min: MIN_UI_CONTRAST, usage: "anneau de focus" },
   { fg: "primary", bg: "paper", min: MIN_UI_CONTRAST, usage: "bouton principal (forme)" },
+  { fg: "primary", bg: "surface", min: MIN_UI_CONTRAST, usage: "barre de progression sur carte" },
+  // Zone de dépôt survolée par un fichier : contour et anneau de focus encre (--focus: var(--ink)).
+  { fg: "ink", bg: "highlight", min: MIN_UI_CONTRAST, usage: "contour et focus sur surlignage" },
   // Bandes de marque (en-tête, premier écran, pied de page) : --focus y prend on-brand.
   { fg: "on-brand", bg: "brand", min: MIN_TEXT_CONTRAST, usage: "texte sur bande de marque" },
   { fg: "on-brand", bg: "brand", min: MIN_UI_CONTRAST, usage: "anneau de focus sur bande" },

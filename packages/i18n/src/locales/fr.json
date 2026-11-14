@@ -200,7 +200,8 @@
       "signOut": "Se déconnecter",
       "signOutError": "La déconnexion a échoué. Réessaie dans un instant.",
       "ready": "Ton compte est prêt.",
-      "solve": "Expliquer un exercice"
+      "solve": "Expliquer un exercice",
+      "upload": "Déposer un cours"
     },
     "age": {
       "title": "Ta date de naissance",
@@ -346,6 +347,56 @@
       "loading": "On retrouve ton exercice…",
       "notFound": "Cet exercice est introuvable. Tu peux en lancer un nouveau.",
       "loadError": "Impossible de retrouver cet exercice pour l’instant. Réessaie dans un moment."
+    }
+  },
+  "documents": {
+    "metaTitle": "Tes documents",
+    "title": "Dépose ton cours",
+    "lead": "Une photo ou un PDF de ton cours ou de ton exercice : tu le retrouves ici, rangé avec les autres.",
+    "drop": {
+      "title": "Glisse tes fichiers ici",
+      "choose": "Choisir des fichiers",
+      "hint": "Images JPEG, PNG ou WebP jusqu’à {image}, PDF jusqu’à {pdf}.",
+      "tooMany": "La file est pleine : {max} fichiers à la fois. Dépose les autres ensuite."
+    },
+    "uploads": {
+      "title": "Envois en cours",
+      "waiting": "En attente…",
+      "sending": "Envoi : {percent} %",
+      "progress": "Envoi de {name}",
+      "checking": "Vérification du fichier…",
+      "cancel": "Annuler",
+      "cancelName": "Annuler l’envoi de {name}",
+      "dismiss": "Retirer",
+      "dismissName": "Retirer {name} de la liste",
+      "received": "{name} est bien reçu.",
+      "failed": "{name} n’a pas pu être déposé. {reason}"
+    },
+    "errors": {
+      "too_large": "Ce fichier est trop lourd : {image} au plus pour une image, {pdf} pour un PDF.",
+      "unsupported_type": "Ce type de fichier n’est pas accepté. Dépose une image JPEG, PNG ou WebP, ou un PDF.",
+      "empty": "Ce fichier est vide.",
+      "rate_limited": "Tu vas un peu vite. Attends une minute, puis réessaie.",
+      "too_many_pending": "Trop de dépôts en même temps. Attends qu’ils se terminent, puis réessaie.",
+      "storage_unavailable": "Le dépôt est indisponible pour l’instant. Réessaie dans un moment.",
+      "generic": "L’envoi n’a pas abouti. Réessaie dans un instant."
+    },
+    "list": {
+      "title": "Tes documents",
+      "loading": "On retrouve tes documents…",
+      "loadError": "Impossible d’afficher tes documents pour l’instant. Réessaie dans un moment.",
+      "empty": "Tu n’as encore rien déposé.",
+      "kindImage": "Image",
+      "kindPdf": "PDF",
+      "delete": "Supprimer",
+      "deleteName": "Supprimer {name}",
+      "confirm": "Oui, supprimer",
+      "confirmName": "Oui, supprimer {name}",
+      "keep": "Garder",
+      "keepName": "Garder {name}",
+      "deleted": "{name} est supprimé.",
+      "deleteError": "La suppression de {name} a échoué. Réessaie dans un instant.",
+      "retry": "Réessayer"
     }
   }
 }

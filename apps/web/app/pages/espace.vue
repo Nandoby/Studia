@@ -148,9 +148,17 @@ async function signOut() {
           {{ t("auth.space.title") }}
         </h1>
         <p v-if="user" class="text-statement">{{ t("auth.space.ready") }}</p>
-        <NuxtLinkLocale to="/exercice" :class="buttonClasses({ variant: 'primary', size: 'lg' })">
-          {{ t("auth.space.solve") }}
-        </NuxtLinkLocale>
+        <div class="flex flex-wrap gap-3">
+          <NuxtLinkLocale to="/exercice" :class="buttonClasses({ variant: 'primary', size: 'lg' })">
+            {{ t("auth.space.solve") }}
+          </NuxtLinkLocale>
+          <NuxtLinkLocale
+            to="/documents"
+            :class="buttonClasses({ variant: 'secondary', size: 'lg' })"
+          >
+            {{ t("auth.space.upload") }}
+          </NuxtLinkLocale>
+        </div>
       </div>
 
       <div class="flex flex-col items-start gap-3 pt-6">
