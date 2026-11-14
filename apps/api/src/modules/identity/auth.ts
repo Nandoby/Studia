@@ -31,15 +31,39 @@ export interface AuthDeps {
 
 const SESSION_DAYS = 7;
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Origine locale d'où vient la requête (`http://localhost:3002`), ou `null`. En développement,
+ * Nuxt change de port quand le sien est pris : le site n'est alors plus à `WEB_ORIGIN`.
+ */
+export function localOriginOf(headers: Headers | undefined): string | null {
+  const value = headers?.get("origin");
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const local = url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
+    return local ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createBetterAuth({ config, authDb, mailer }: AuthDeps) {
   const behindProxy = config.auth.trustedProxies.length > 0;
+  // Développement seulement : le site local est accepté quel que soit son port, et le lien
+  // magique y ramène. Partout ailleurs, seule `WEB_ORIGIN` compte.
+  const anyLocalPort = config.env === "development";
   return betterAuth({
     appName: "Studia",
     baseURL: config.auth.baseUrl,
     basePath: "/api/auth",
     secret: config.auth.secret,
     // Origines autorisées pour les requêtes avec cookie (CSRF) et les redirections.
-    trustedOrigins: [config.webOrigin],
+    trustedOrigins: (request) => {
+      const local = anyLocalPort ? localOriginOf(request?.headers) : null;
+      return local ? [config.webOrigin, local] : [config.webOrigin];
+    },
     database: drizzleAdapter(authDb, {
       provider: "pg",
       schema: { users, sessions, accounts, verifications, rateLimits },
@@ -80,7 +104,12 @@ export function createBetterAuth({ config, authDb, mailer }: AuthDeps) {
         storeToken: "hashed",
         // Par IP : 5 demandes de lien toutes les 10 minutes (plus seulement en test E2E).
         rateLimit: { window: 60 * 10, max: config.auth.magicLinkRateMax },
-        sendMagicLink: ({ email, url }) => mailer.sendMagicLink({ to: email, url }),
+        sendMagicLink: ({ email, url }, ctx) => {
+          const local = anyLocalPort ? localOriginOf(ctx?.request?.headers) : null;
+          if (!local) return mailer.sendMagicLink({ to: email, url });
+          const link = new URL(url);
+          return mailer.sendMagicLink({ to: email, url: local + link.pathname + link.search });
+        },
       }),
     ],
     advanced: {
@@ -123,23 +152,41 @@ export function createAuthService(deps: AuthDeps): AuthService {
   const proxies = proxyList(deps.config.auth.trustedProxies);
   const behindProxy = deps.config.auth.trustedProxies.length > 0;
 
-  return {
-    handler(request, clientIp) {
-      const headers = new Headers(request.headers);
-      if (behindProxy) {
-        // X-Forwarded-For n'est cru que s'il vient d'un proxy déclaré ; sinon (accès direct),
-        // on le remplace par l'adresse de la socket.
-        if (isFromProxy(proxies, clientIp)) return auth.handler(request);
-        headers.delete("x-forwarded-for");
-        if (clientIp) headers.set("x-forwarded-for", clientIp);
-        return auth.handler(new Request(request, { headers }));
-      }
-      // Sans proxy : seule l'adresse de la socket fait foi (un client ne peut pas usurper
-      // une autre IP pour contourner la limitation de débit).
-      headers.delete(CLIENT_IP_HEADER);
-      if (clientIp) headers.set(CLIENT_IP_HEADER, clientIp);
+  // Développement seulement : Better Auth redirige vers `BETTER_AUTH_URL` après le lien magique.
+  // La redirection devient relative, pour rester sur le port où le site tourne vraiment.
+  const base = deps.config.auth.baseUrl;
+  const keepLocalPort = deps.config.env === "development";
+  async function stayOnSite(pending: Promise<Response>): Promise<Response> {
+    const response = await pending;
+    const location = response.headers.get("location");
+    if (!keepLocalPort || !location?.startsWith(`${base}/`)) return response;
+    const path = location.slice(base.length);
+    // « //hôte » ou « /\hôte » partirait vers un autre site : la redirection reste absolue.
+    if (!/^\/(?![/\\])/.test(path)) return response;
+    const headers = new Headers(response.headers);
+    headers.set("location", path);
+    return new Response(response.body, { status: response.status, headers });
+  }
+
+  function handle(request: Request, clientIp: string | undefined): Promise<Response> {
+    const headers = new Headers(request.headers);
+    if (behindProxy) {
+      // X-Forwarded-For n'est cru que s'il vient d'un proxy déclaré ; sinon (accès direct),
+      // on le remplace par l'adresse de la socket.
+      if (isFromProxy(proxies, clientIp)) return auth.handler(request);
+      headers.delete("x-forwarded-for");
+      if (clientIp) headers.set("x-forwarded-for", clientIp);
       return auth.handler(new Request(request, { headers }));
-    },
+    }
+    // Sans proxy : seule l'adresse de la socket fait foi (un client ne peut pas usurper
+    // une autre IP pour contourner la limitation de débit).
+    headers.delete(CLIENT_IP_HEADER);
+    if (clientIp) headers.set(CLIENT_IP_HEADER, clientIp);
+    return auth.handler(new Request(request, { headers }));
+  }
+
+  return {
+    handler: (request, clientIp) => stayOnSite(handle(request, clientIp)),
     async getSession(headers) {
       const result = await auth.api.getSession({ headers, returnHeaders: true });
       if (!result.response) return null;

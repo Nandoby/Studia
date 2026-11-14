@@ -5,7 +5,7 @@ import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
 import { MeResponse } from "@studia/schemas";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../app.ts";
-import { CLIENT_IP_HEADER, createAuthService } from "./auth.ts";
+import { CLIENT_IP_HEADER, createAuthService, localOriginOf } from "./auth.ts";
 import { createConsentService } from "./consent.ts";
 import { createConsoleMailer, type MagicLinkMessage } from "./mailer.ts";
 
@@ -162,6 +162,115 @@ describe.skipIf(!baseUrl)("authentification Better Auth sur un Postgres réel", 
       origin: "https://evil.example",
     });
     expect(res.status).toBe(403);
+  });
+
+  it("hors développement, garde le lien et la redirection vers l'origine configurée", async () => {
+    const { setCookie } = await signIn(`abs-${randomUUID()}@example.test`);
+    expect(setCookie).toBeTruthy();
+    expect(new URL(sent.at(-1)?.url ?? "").origin).toBe(API);
+  });
+
+  it("ne reconnaît comme origine locale que http sur la machine", () => {
+    const of = (origin?: string) => localOriginOf(origin ? new Headers({ origin }) : new Headers());
+    expect(of("http://localhost:3002")).toBe("http://localhost:3002");
+    expect(of("http://127.0.0.1:4000")).toBe("http://127.0.0.1:4000");
+    expect(of("http://[::1]:4000")).toBe("http://[::1]:4000");
+    expect(of("http://LOCALHOST:3002")).toBe("http://localhost:3002");
+    expect(of("http://user@localhost:3002/chemin")).toBe("http://localhost:3002");
+    for (const refused of [
+      undefined,
+      "null",
+      "https://localhost:3002",
+      "http://localhost.evil.example",
+      "http://evil.localhost",
+      "http://localhost.",
+      "pas une url",
+    ]) {
+      expect(of(refused)).toBeNull();
+    }
+    expect(localOriginOf(undefined)).toBeNull();
+  });
+
+  it("hors développement, refuse le site local servi sur un autre port", async () => {
+    const res = await requestLink(`port-${randomUUID()}@example.test`, {
+      origin: "http://localhost:3002",
+      callbackURL: "/espace",
+    });
+    expect(res.status).toBe(403);
+  });
+
+  describe("en développement, site local sur un autre port (3000 déjà pris)", () => {
+    const links: MagicLinkMessage[] = [];
+    const service = () =>
+      createAuthService({
+        config: {
+          env: "development",
+          webOrigin: WEB,
+          auth: {
+            baseUrl: WEB,
+            secret: "s".repeat(40),
+            google: null,
+            trustedProxies: [],
+            magicLinkRateMax: 5,
+          },
+        },
+        authDb: pools[1]?.db as ReturnType<typeof createDb>["db"],
+        mailer: { ...silentMailer, sendMagicLink: async (m) => void links.push(m) },
+      });
+    const request = (origin: string, callbackURL = "/espace") =>
+      service().handler(
+        new Request(`${WEB}/api/auth/sign-in/magic-link`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({ email: `dev-${randomUUID()}@example.test`, callbackURL }),
+        }),
+        freshIp(),
+      );
+
+    it("accepte la demande et envoie un lien vers ce port", async () => {
+      const before = links.length;
+      const res = await request("http://localhost:3002");
+      expect(res.status).toBe(200);
+      const url = new URL(links[before]?.url ?? "");
+      expect(url.origin).toBe("http://localhost:3002");
+      expect(url.pathname).toBe("/api/auth/magic-link/verify");
+      expect(url.searchParams.get("token")).toBeTruthy();
+    });
+
+    it("après le lien, ramène sur le port du site par une redirection relative", async () => {
+      const before = links.length;
+      await request("http://localhost:3002");
+      const res = await service().handler(new Request(links[before]?.url ?? ""), freshIp());
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/espace");
+      expect(res.headers.getSetCookie().some((c) => c.startsWith("studia.session_token="))).toBe(
+        true,
+      );
+    });
+
+    it("ne transforme pas la redirection en lien vers un autre site", async () => {
+      const before = links.length;
+      expect((await request("http://localhost:3002", "/.//evil.example")).status).toBe(200);
+      const res = await service().handler(new Request(links[before]?.url ?? ""), freshIp());
+      expect(res.headers.get("location")).toBe(`${WEB}//evil.example`);
+    });
+
+    it("garde le lien habituel depuis l'origine configurée", async () => {
+      const before = links.length;
+      expect((await request(WEB)).status).toBe(200);
+      expect(new URL(links[before]?.url ?? "").origin).toBe(WEB);
+    });
+
+    it("refuse toujours une origine qui n'est pas locale", async () => {
+      expect((await request("https://evil.example")).status).toBe(403);
+      expect((await request("https://localhost:3002")).status).toBe(403);
+      expect((await request("http://localhost.evil.example:3002")).status).toBe(403);
+    });
+
+    it("refuse toujours une redirection vers un site tiers", async () => {
+      const res = await request("http://localhost:3002", "https://evil.example/vol");
+      expect(res.status).toBe(403);
+    });
   });
 
   it("refuse une redirection vers un site tiers", async () => {
