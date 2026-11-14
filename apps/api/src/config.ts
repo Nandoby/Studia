@@ -40,6 +40,12 @@ const EnvSchema = z
         )
         .pipe(z.array(z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]))),
     ),
+    /** Stockage des fichiers déposés, compatible S3 et hébergé en UE (ADR-0002, ADR-0011). */
+    S3_ENDPOINT: optional(z.url({ protocol: /^https?$/ })),
+    S3_BUCKET: optional(z.string().min(1)),
+    S3_REGION: optional(z.string().min(1)),
+    S3_ACCESS_KEY_ID: optional(z.string().min(1)),
+    S3_SECRET_ACCESS_KEY: optional(z.string().min(1)),
     /** Dev et tests E2E : emails écrits dans ce fichier (JSON par ligne) au lieu de la console. */
     MAIL_OUTBOX_FILE: optional(z.string().min(1)),
     /**
@@ -69,7 +75,22 @@ const EnvSchema = z
         message: "E2E_MAGIC_LINK_RATE_MAX réservé aux tests locaux (NODE_ENV=test, site en local)",
       });
     }
+    const s3 = [env.S3_ENDPOINT, env.S3_BUCKET, env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY];
+    if (s3.some(Boolean) && !s3.every(Boolean)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["S3_ENDPOINT"],
+        message: "S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID et S3_SECRET_ACCESS_KEY vont ensemble",
+      });
+    }
     if (env.NODE_ENV === "production") {
+      if (env.S3_ENDPOINT && !env.S3_ENDPOINT.startsWith("https://")) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["S3_ENDPOINT"],
+          message: "HTTPS obligatoire en production",
+        });
+      }
       for (const key of ["WEB_ORIGIN", "BETTER_AUTH_URL"] as const) {
         if (!env[key].startsWith("https://")) {
           ctx.addIssue({ code: "custom", path: [key], message: "HTTPS obligatoire en production" });
@@ -109,6 +130,14 @@ export interface ApiConfig {
   redisUrl: string;
   /** Boîte d'envoi de test (hors production), sinon null. */
   mailOutboxFile: string | null;
+  /** Stockage des fichiers ; null si non configuré (le dépôt répond alors 503). */
+  storage: {
+    endpoint: string;
+    bucket: string;
+    region: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+  } | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -134,5 +163,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     database: { apiUrl: e.API_DATABASE_URL, authUrl: e.AUTH_DATABASE_URL },
     redisUrl: e.REDIS_URL ?? "redis://127.0.0.1:63790",
     mailOutboxFile: e.MAIL_OUTBOX_FILE ?? null,
+    storage:
+      e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
+        ? {
+            endpoint: e.S3_ENDPOINT,
+            bucket: e.S3_BUCKET,
+            region: e.S3_REGION ?? "us-east-1",
+            accessKeyId: e.S3_ACCESS_KEY_ID,
+            secretAccessKey: e.S3_SECRET_ACCESS_KEY,
+          }
+        : null,
   };
 }

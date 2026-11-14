@@ -69,6 +69,10 @@ export const documents = pgTable(
   },
   (t) => [
     index("documents_owner_created_idx").on(t.ownerId, t.createdAt),
+    // Dépôts annoncés mais pas encore confirmés (STU-016).
+    index("documents_pending_idx")
+      .on(t.ownerId, t.createdAt)
+      .where(sql`${t.storageKey} is null`),
     index("documents_retention_idx")
       .on(t.retentionUntil)
       .where(sql`${t.retentionUntil} is not null`),

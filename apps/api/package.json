@@ -15,6 +15,8 @@
     "@studia/db": "workspace:*",
     "@studia/events": "workspace:*",
     "@studia/schemas": "workspace:*",
+    "@studia/storage": "workspace:*",
+    "aws4fetch": "^1.0.20",
     "better-auth": "1.7.18",
     "bullmq": "^6.7.2",
     "drizzle-orm": "^0.45.4",

@@ -1,0 +1,279 @@
+import {
+  confirmUpload,
+  desc,
+  documentKey,
+  documents,
+  eq,
+  incomingKey,
+  sql,
+  withUser,
+  type Db,
+} from "@studia/db";
+import {
+  CreateDocumentRequest,
+  CreateDocumentResponse,
+  DOCUMENT_TITLE_MAX,
+  DocumentList,
+  DocumentSummary,
+  UPLOAD_TYPES,
+} from "@studia/schemas";
+import { SNIFF_BYTES, sniffMime, StorageError, type ObjectStore } from "@studia/storage";
+import { Hono, type Context } from "hono";
+import type { AuthService } from "../identity/auth.ts";
+import { requireSession, type AuthedEnv } from "../identity/session.ts";
+
+export interface DocumentDeps {
+  auth: AuthService;
+  /** Connexion studia_api : tout passe par `withUser`, donc par la RLS de l'élève. */
+  apiDb: Db;
+  /** Stockage des fichiers ; absent si non configuré (les routes répondent alors 503). */
+  store?: ObjectStore | undefined;
+  rateLimit?: (key: string, rule: { windowMs: number; max: number }) => Promise<boolean>;
+}
+
+/** Durée de validité de l'URL d'envoi : assez pour un PDF de 100 Mo sur une connexion lente. */
+const UPLOAD_TTL_S = 15 * 60;
+/** Dépôts annoncés et pas encore confirmés, par élève, sur la dernière heure. */
+const MAX_PENDING = 10;
+const LIST_SIZE = 50;
+const RATE_RULES = {
+  create: [
+    { windowMs: 60_000, max: 20 },
+    { windowMs: 3_600_000, max: 100 },
+  ],
+  // Chaque contrôle interroge le stockage : borné lui aussi.
+  complete: [{ windowMs: 60_000, max: 60 }],
+} as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const COLUMNS = {
+  id: documents.id,
+  kind: documents.kind,
+  title: documents.title,
+  mime: documents.mime,
+  bytes: documents.bytes,
+  storageKey: documents.storageKey,
+  createdAt: documents.createdAt,
+};
+interface Row {
+  id: string;
+  kind: string;
+  title: string;
+  mime: string | null;
+  bytes: number | null;
+  storageKey: string | null;
+  createdAt: Date;
+}
+
+/** Ce que voit le navigateur : jamais la clé de stockage. */
+const summary = (row: Row) =>
+  DocumentSummary.parse({
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    mime: row.mime,
+    bytes: row.bytes ?? 0,
+    received: row.storageKey !== null,
+    createdAt: row.createdAt.toISOString(),
+  });
+
+/** Titre tiré du nom du fichier : sans extension ni caractère de contrôle. */
+function titleOf(filename: string): string {
+  const clean = filename.replace(/\p{Cc}/gu, "").trim();
+  const base = clean.replace(/\.[^.]{1,8}$/, "").trim();
+  return (base || clean || "document").slice(0, DOCUMENT_TITLE_MAX);
+}
+
+/**
+ * Dépôt de fichiers (STU-016, ADR-0011) en trois temps : l'élève annonce le fichier
+ * (`POST /`), son navigateur l'envoie directement au stockage par une URL signée, puis il
+ * demande le contrôle (`POST /:id/complete`). Rien n'est utilisable avant ce contrôle.
+ */
+export function documentRoutes(deps: DocumentDeps) {
+  const routes = new Hono<AuthedEnv>();
+  routes.use(requireSession(deps.auth));
+  routes.use(async (c, next) => {
+    if (!deps.store) return c.json({ error: "storage_unavailable" }, 503);
+    return next();
+  });
+  // Panne du stockage : réponse claire, sans détail (les clés contiennent l'identifiant).
+  routes.onError((err, c) => {
+    if (err instanceof StorageError) return c.json({ error: "storage_unavailable" }, 503);
+    throw err;
+  });
+  const store = () => deps.store as ObjectStore;
+
+  async function tooFast(c: Context<AuthedEnv>, kind: keyof typeof RATE_RULES) {
+    if (!deps.rateLimit) return false;
+    for (const rule of RATE_RULES[kind]) {
+      const key = `document:${kind}:${rule.windowMs}:${c.get("userId")}`;
+      if (!(await deps.rateLimit(key, rule))) return true;
+    }
+    return false;
+  }
+
+  const find = (userId: string, id: string) =>
+    withUser(deps.apiDb, userId, (tx) =>
+      tx.select(COLUMNS).from(documents).where(eq(documents.id, id)),
+    ).then((rows) => rows[0]);
+
+  /** Fichier refusé : ni objet ni ligne ne restent. */
+  async function discard(userId: string, id: string) {
+    await store().delete(incomingKey(userId, id));
+    await store().delete(documentKey(userId, id));
+    await withUser(deps.apiDb, userId, (tx) => tx.delete(documents).where(eq(documents.id, id)));
+  }
+
+  // POST /v1/documents — annonce d'un fichier ; répond avec l'URL d'envoi.
+  routes.post("/", async (c) => {
+    if (await tooFast(c, "create")) return c.json({ error: "rate_limited" }, 429);
+    const body: unknown = await c.req.json().catch(() => null);
+    const parsed = CreateDocumentRequest.safeParse(body);
+    if (!parsed.success) {
+      const tooLarge = parsed.error.issues.some((issue) => issue.message === "too_large");
+      return c.json({ error: tooLarge ? "too_large" : "invalid_input" }, tooLarge ? 413 : 422);
+    }
+    const file = parsed.data;
+    const userId = c.get("userId");
+
+    const created = await withUser(deps.apiDb, userId, async (tx) => {
+      // Même fonction que la policy d'insertion : un refus lisible plutôt qu'une erreur de RLS.
+      const [state] = await tx.execute<{ full: boolean; pending: number }>(sql`
+        select studia_current_user_has_full_access() as full,
+               (select count(*)::int from ${documents}
+                 where ${documents.storageKey} is null
+                   and ${documents.createdAt} > now() - interval '1 hour') as pending`);
+      if (!state?.full) return "access_required" as const;
+      if (state.pending >= MAX_PENDING) return "too_many_pending" as const;
+      const [row] = await tx
+        .insert(documents)
+        .values({
+          ownerId: userId,
+          kind: UPLOAD_TYPES[file.mime].kind,
+          title: titleOf(file.filename),
+          mime: file.mime,
+          bytes: file.bytes,
+        })
+        .returning(COLUMNS);
+      return row as Row;
+    });
+    if (created === "access_required") return c.json({ error: created }, 403);
+    if (created === "too_many_pending") return c.json({ error: created }, 429);
+
+    const upload = await store().presignPut(incomingKey(userId, created.id), {
+      mime: file.mime,
+      bytes: file.bytes,
+      expiresS: UPLOAD_TTL_S,
+    });
+    const response = CreateDocumentResponse.parse({
+      document: summary(created),
+      upload: { ...upload, expiresAt: new Date(Date.now() + UPLOAD_TTL_S * 1000).toISOString() },
+    });
+    c.header("cache-control", "no-store");
+    return c.json(response, 201);
+  });
+
+  /**
+   * POST /v1/documents/:id/complete — le navigateur a fini l'envoi : contrôle du fichier reçu.
+   * Le fichier est d'abord copié hors de la zone d'arrivée, puis contrôlé à sa place définitive :
+   * l'URL d'envoi, encore valable quelques minutes, ne permet pas de le remplacer après coup.
+   */
+  routes.post("/:id/complete", async (c) => {
+    if (await tooFast(c, "complete")) return c.json({ error: "rate_limited" }, 429);
+    const userId = c.get("userId");
+    // Même réponse pour « inconnu » et « à quelqu'un d'autre » : on ne révèle pas l'existence.
+    if (!UUID.test(c.req.param("id"))) return c.json({ error: "not_found" }, 404);
+    const requested = c.req.param("id").toLowerCase();
+
+    // Un seul contrôle à la fois par document : sans ce verrou, un second appel pourrait
+    // recopier un autre contenu sur le fichier que le premier vient de contrôler. Le verrou
+    // tient le temps de la transaction ; les autres requêtes passent par d'autres connexions.
+    return withUser(deps.apiDb, userId, async (tx) => {
+      const [lock] = await tx.execute<{ ok: boolean }>(
+        sql`select pg_try_advisory_xact_lock(hashtextextended(${"document:" + requested}, 0)) as ok`,
+      );
+      if (!lock?.ok) return c.json({ error: "in_progress" }, 409);
+
+      const row = await find(userId, requested);
+      if (!row) return c.json({ error: "not_found" }, 404);
+      if (row.storageKey !== null) return c.json(summary(row));
+      // L'identifiant vient de la base : les clés du stockage sont sensibles à la casse.
+      const id = row.id;
+
+      const incoming = incomingKey(userId, id);
+      const final = documentKey(userId, id);
+      const declared = UPLOAD_TYPES[row.mime as keyof typeof UPLOAD_TYPES];
+      const arrived = await store().head(incoming);
+      // Envoi pas terminé ou échoué : l'élève peut réessayer tant que l'URL est valable.
+      if (!arrived) return c.json({ error: "file_missing" }, 409);
+      if (!declared || arrived.bytes < 1 || arrived.bytes > declared.maxBytes) {
+        await discard(userId, id);
+        return c.json({ error: "too_large" }, 413);
+      }
+
+      await store().copy(incoming, final);
+      await store().delete(incoming);
+
+      const [stored, start] = await Promise.all([
+        store().head(final),
+        store().readStart(final, SNIFF_BYTES),
+      ]);
+      // Le type vient des premiers octets du fichier, pas de ce que le navigateur a annoncé.
+      const mime = sniffMime(start);
+      if (!stored || !mime) {
+        await discard(userId, id);
+        return c.json({ error: "unsupported_type" }, 422);
+      }
+      if (stored.bytes < 1 || stored.bytes > UPLOAD_TYPES[mime].maxBytes) {
+        await discard(userId, id);
+        return c.json({ error: "too_large" }, 413);
+      }
+
+      const file = { documentId: id, mime, bytes: stored.bytes };
+      if (!(await confirmUpload(deps.apiDb, userId, file))) {
+        await discard(userId, id);
+        return c.json({ error: "not_found" }, 404);
+      }
+      const confirmed = await find(userId, id);
+      if (!confirmed) return c.json({ error: "not_found" }, 404);
+      return c.json(summary(confirmed));
+    });
+  });
+
+  // GET /v1/documents — les documents reçus de l'élève, du plus récent au plus ancien.
+  routes.get("/", async (c) => {
+    const rows = await withUser(deps.apiDb, c.get("userId"), (tx) =>
+      tx
+        .select(COLUMNS)
+        .from(documents)
+        .where(sql`${documents.storageKey} is not null`)
+        .orderBy(desc(documents.createdAt))
+        .limit(LIST_SIZE),
+    );
+    c.header("cache-control", "no-store");
+    return c.json(DocumentList.parse({ documents: rows.map(summary) }));
+  });
+
+  routes.get("/:id", async (c) => {
+    const id = c.req.param("id");
+    const row = UUID.test(id) ? await find(c.get("userId"), id) : undefined;
+    if (!row) return c.json({ error: "not_found" }, 404);
+    c.header("cache-control", "no-store");
+    return c.json(summary(row));
+  });
+
+  // DELETE /v1/documents/:id — le fichier d'abord, puis la ligne : si le stockage est en panne,
+  // la ligne reste et l'élève peut recommencer. Jamais de fichier sans ligne pour le retrouver.
+  routes.delete("/:id", async (c) => {
+    const userId = c.get("userId");
+    if (!UUID.test(c.req.param("id"))) return c.json({ error: "not_found" }, 404);
+    // La RLS autorise : seul le propriétaire trouve la ligne. Identifiant tel qu'en base.
+    const row = await find(userId, c.req.param("id").toLowerCase());
+    if (!row) return c.json({ error: "not_found" }, 404);
+    await discard(userId, row.id);
+    return c.body(null, 204);
+  });
+
+  return routes;
+}

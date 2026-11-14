@@ -223,3 +223,61 @@ export const SseEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("error"), code: z.string(), message: z.string() }),
 ]);
 export type SseEvent = z.infer<typeof SseEvent>;
+
+/* ── Dépôt de fichiers (STU-016, ADR-0011) ─────────────────────────────────────────────── */
+
+const MIB = 1024 * 1024;
+
+/** Types de fichiers acceptés au dépôt, avec leur taille maximale. */
+export const UPLOAD_TYPES = {
+  "image/jpeg": { kind: "image", maxBytes: 20 * MIB },
+  "image/png": { kind: "image", maxBytes: 20 * MIB },
+  "image/webp": { kind: "image", maxBytes: 20 * MIB },
+  "application/pdf": { kind: "pdf", maxBytes: 100 * MIB },
+} as const;
+export const UploadMime = z.enum(
+  Object.keys(UPLOAD_TYPES) as [keyof typeof UPLOAD_TYPES, ...(keyof typeof UPLOAD_TYPES)[]],
+);
+export type UploadMime = z.infer<typeof UploadMime>;
+
+export const DOCUMENT_TITLE_MAX = 120;
+
+/** POST /v1/documents : l'élève annonce le fichier qu'il va envoyer. */
+export const CreateDocumentRequest = z
+  .object({
+    /** Nom du fichier sur l'appareil de l'élève : sert de titre, jamais de chemin. */
+    filename: z.string().trim().min(1).max(255),
+    mime: UploadMime,
+    bytes: z.number().int().min(1),
+  })
+  .refine((file) => file.bytes <= UPLOAD_TYPES[file.mime].maxBytes, {
+    path: ["bytes"],
+    message: "too_large",
+  });
+export type CreateDocumentRequest = z.infer<typeof CreateDocumentRequest>;
+
+export const DocumentSummary = z.object({
+  id: z.uuid(),
+  kind: z.enum(["image", "pdf"]),
+  title: z.string(),
+  mime: UploadMime,
+  bytes: z.number().int(),
+  /** Faux tant que le fichier n'a pas été reçu et contrôlé. */
+  received: z.boolean(),
+  createdAt: z.string(),
+});
+export type DocumentSummary = z.infer<typeof DocumentSummary>;
+
+export const DocumentList = z.object({ documents: z.array(DocumentSummary) });
+export type DocumentList = z.infer<typeof DocumentList>;
+
+/** Réponse à l'annonce : où et comment le navigateur envoie le fichier (PUT direct). */
+export const CreateDocumentResponse = z.object({
+  document: DocumentSummary,
+  upload: z.object({
+    url: z.url({ protocol: /^https?$/ }),
+    headers: z.record(z.string(), z.string()),
+    expiresAt: z.string(),
+  }),
+});
+export type CreateDocumentResponse = z.infer<typeof CreateDocumentResponse>;

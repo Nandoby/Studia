@@ -155,4 +155,44 @@ describe("loadConfig", () => {
       loadConfig({ ...base, TRUSTED_PROXIES: "10.0.0.1, 10.1.0.0/16," }).auth.trustedProxies,
     ).toEqual(["10.0.0.1", "10.1.0.0/16"]);
   });
+
+  describe("stockage S3 (STU-016)", () => {
+    const s3 = {
+      S3_ENDPOINT: "http://127.0.0.1:58333",
+      S3_BUCKET: "studia-dev",
+      S3_ACCESS_KEY_ID: "studia",
+      S3_SECRET_ACCESS_KEY: "secret",
+    };
+
+    it("est absent sans variables, complet avec, région par défaut comprise", () => {
+      expect(loadConfig({ ...base, S3_ENDPOINT: "" }).storage).toBeNull();
+      expect(loadConfig({ ...base, ...s3 }).storage).toEqual({
+        endpoint: s3.S3_ENDPOINT,
+        bucket: "studia-dev",
+        region: "us-east-1",
+        accessKeyId: "studia",
+        secretAccessKey: "secret",
+      });
+      expect(loadConfig({ ...base, ...s3, S3_REGION: "fr-par" }).storage?.region).toBe("fr-par");
+    });
+
+    it("refuse une configuration partielle", () => {
+      expect(() => loadConfig({ ...base, ...s3, S3_BUCKET: "" })).toThrow(/vont ensemble/);
+    });
+
+    it("exige HTTPS en production", () => {
+      const prod = {
+        ...base,
+        NODE_ENV: "production",
+        WEB_ORIGIN: "https://studia.test",
+        BETTER_AUTH_URL: "https://studia.test",
+        REDIS_URL: "redis://cache.internal:6379",
+        ...s3,
+      };
+      expect(() => loadConfig(prod)).toThrow(/S3_ENDPOINT/);
+      expect(
+        loadConfig({ ...prod, S3_ENDPOINT: "https://s3.fr-par.scw.cloud" }).storage,
+      ).not.toBeNull();
+    });
+  });
 });

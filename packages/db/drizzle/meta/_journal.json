@@ -113,6 +113,13 @@
       "when": 1794586543157,
       "tag": "0015_generations_column_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794670036720,
+      "tag": "0016_document_uploads",
+      "breakpoints": true
     }
   ]
 }
