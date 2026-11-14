@@ -104,6 +104,8 @@ passe par ce composant.
   (`timeout`), le crédit est rendu et le flux reçoit la fin.
 - **Historique** (STU-086) : `GET /v1/generations` (les 20 derniers exercices) et
   `GET /v1/generations/:id` (énoncé, solution ou échanges, réponse encore en cours), lus sous RLS.
+  Sur `/exercice`, l'adresse garde l'exercice (`?e=<id>`) : un rechargement le réaffiche, une
+  explication rouverte s'affiche en entier, un exercice guidé peut être poursuivi.
 - **Pas d'escalade automatique** vers un modèle supérieur après une réponse inexploitable : les
   étapes sont déjà affichées. À traiter avec STU-086.
 - L'énoncé n'est pas modéré avant l'appel (STU-086) ; le mode examen arrive avec STU-024.

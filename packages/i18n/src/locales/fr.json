@@ -338,6 +338,14 @@
       "line3018": "Harcèlement et violences en ligne",
       "emergency": "En cas de danger immédiat, appelle le 15 ou le 112.",
       "adult": "Tu peux aussi en parler à un adulte en qui tu as confiance : un parent, un professeur, l’infirmière ou le CPE de ton établissement."
+    },
+    "history": {
+      "title": "Tes derniers exercices",
+      "typeSolution": "Explication",
+      "typeTutor": "Exercice guidé",
+      "loading": "On retrouve ton exercice…",
+      "notFound": "Cet exercice est introuvable. Tu peux en lancer un nouveau.",
+      "loadError": "Impossible de retrouver cet exercice pour l’instant. Réessaie dans un moment."
     }
   }
 }

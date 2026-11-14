@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import type { SseEvent } from "@studia/schemas";
 import { expectNoA11yViolations, fr, waitHydrated } from "./fixtures.ts";
 import { declareBirth, newEmail, signIn, thisYear } from "./journeys.ts";
@@ -18,6 +18,12 @@ const EVENTS: SseEvent[] = [
 const sse = (events: SseEvent[]) =>
   events.map((e, i) => `id: ${i + 1}-0\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
 
+/** Simule la création d'une génération (POST) ; les lectures de l'historique vont à l'API. */
+const onCreate = (page: Page, handler: (route: Route) => Promise<void> | void) =>
+  page.route("**/v1/generations", (route) =>
+    route.request().method() === "POST" ? handler(route) : route.fallback(),
+  );
+
 async function openSolver(page: Page) {
   await signIn(page, newEmail());
   await declareBirth(page, thisYear - 20);
@@ -29,7 +35,7 @@ async function openSolver(page: Page) {
 test("solveur : la méthode d'abord, puis le calcul, puis la réponse", async ({ page }) => {
   const generationId = randomUUID();
   const streamUrl = `/v1/generations/${generationId}/stream`;
-  await page.route("**/v1/generations", (route) =>
+  await onCreate(page, (route) =>
     route.fulfill({ status: 202, json: { generationId, streamUrl } }),
   );
   await page.route(`**${streamUrl}`, (route) =>
@@ -73,7 +79,7 @@ test("solveur : la méthode d'abord, puis le calcul, puis la réponse", async ({
 });
 
 test("solveur : plus d'explications ce mois-ci", async ({ page }) => {
-  await page.route("**/v1/generations", (route) =>
+  await onCreate(page, (route) =>
     route.fulfill({ status: 402, json: { error: "insufficient_credits" } }),
   );
   await openSolver(page);
@@ -87,7 +93,7 @@ test("solveur : plus d'explications ce mois-ci", async ({ page }) => {
 test("solveur : une explication interrompue garde ce qui a été reçu", async ({ page }) => {
   const generationId = randomUUID();
   const streamUrl = `/v1/generations/${generationId}/stream`;
-  await page.route("**/v1/generations", (route) =>
+  await onCreate(page, (route) =>
     route.fulfill({ status: 202, json: { generationId, streamUrl } }),
   );
   await page.route(`**${streamUrl}`, (route) =>
@@ -126,7 +132,7 @@ async function mockTutor(page: Page, turns: SseEvent[][]) {
     status: 202,
     json: { generationId: ids[i], streamUrl: `/v1/generations/${ids[i]}/stream` },
   });
-  await page.route("**/v1/generations", (route) => {
+  await onCreate(page, (route) => {
     sent.push(route.request().postDataJSON());
     return route.fulfill(created(0));
   });
@@ -225,7 +231,7 @@ test("tuteur : la limite de messages ferme la saisie", async ({ page }) => {
 async function mockFailure(page: Page, code: string) {
   const generationId = randomUUID();
   const streamUrl = `/v1/generations/${generationId}/stream`;
-  await page.route("**/v1/generations", (route) =>
+  await onCreate(page, (route) =>
     route.fulfill({ status: 202, json: { generationId, streamUrl } }),
   );
   await page.route(`**${streamUrl}`, (route) =>
@@ -295,11 +301,137 @@ test("tuteur : un message écarté par la modération n'est pas rendu à l'élè
 });
 
 test("limite de débit : l'élève est invité à patienter", async ({ page }) => {
-  await page.route("**/v1/generations", (route) =>
-    route.fulfill({ status: 429, json: { error: "rate_limited" } }),
-  );
+  await onCreate(page, (route) => route.fulfill({ status: 429, json: { error: "rate_limited" } }));
   await openSolver(page);
   await page.getByLabel(fr.solver.inputLabel).fill(STATEMENT);
   await page.getByRole("button", { name: fr.solver.submit }).click();
   await expect(page.getByText(fr.solver.errors.rate_limited)).toBeVisible();
+});
+
+// --- Historique (STU-086) : exercice rouvert depuis l'adresse ou la liste.
+const detailOf = (id: string, extra: Record<string, unknown>) => ({
+  id,
+  type: "solution",
+  exam: false,
+  status: "succeeded",
+  input: STATEMENT,
+  createdAt: new Date().toISOString(),
+  error: null,
+  solution: null,
+  turns: [],
+  pending: null,
+  ...extra,
+});
+
+test("historique : recharger la page réaffiche l'explication en entier", async ({ page }) => {
+  const generationId = randomUUID();
+  const streamUrl = `/v1/generations/${generationId}/stream`;
+  await onCreate(page, (route) =>
+    route.fulfill({ status: 202, json: { generationId, streamUrl } }),
+  );
+  await page.route(`**${streamUrl}`, (route) =>
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: sse(EVENTS) }),
+  );
+  await page.route(`**/v1/generations/${generationId}`, (route) =>
+    route.fulfill({
+      json: detailOf(generationId, {
+        solution: {
+          steps: [
+            { explanation: "On isole le terme en x.", work: "$3x = 15$" },
+            { explanation: "On divise les deux côtés par 3.", work: "" },
+          ],
+          finalAnswer: "$x = 5$",
+        },
+      }),
+    }),
+  );
+  await openSolver(page);
+  await page.getByLabel(fr.solver.inputLabel).fill(STATEMENT);
+  await page.getByRole("button", { name: fr.solver.submit }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("e") === generationId);
+
+  await page.reload();
+  await waitHydrated(page);
+
+  await expect(page.getByText(STATEMENT)).toBeVisible();
+  await expect(page.getByText("On divise les deux côtés par 3.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: fr.solver.answer })).toBeVisible();
+  await expect(page.locator(".katex")).toHaveCount(2);
+  await expectNoA11yViolations(page);
+
+  // « Nouvel exercice » ramène au formulaire et retire l'exercice de l'adresse.
+  await page.getByRole("button", { name: fr.solver.restart }).click();
+  await expect(page.getByLabel(fr.solver.inputLabel)).toBeFocused();
+  await expect(page).toHaveURL((url) => !url.searchParams.has("e"));
+});
+
+test("historique : un exercice guidé se reprend depuis la liste", async ({ page }) => {
+  const root = randomUUID();
+  const next = randomUUID();
+  await page.route("**/v1/generations", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          json: {
+            exercises: [
+              {
+                id: root,
+                type: "tutor",
+                exam: true,
+                status: "succeeded",
+                excerpt: STATEMENT,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          },
+        })
+      : route.fallback(),
+  );
+  await page.route(`**/v1/generations/${root}`, (route) =>
+    route.fulfill({
+      json: detailOf(root, {
+        type: "tutor",
+        exam: true,
+        turns: [
+          { input: "", reply: "Par quoi commencerais-tu ?", solved: false },
+          { input: "J'enlève 5", reply: "Oui. Et ensuite ?", solved: false },
+        ],
+      }),
+    }),
+  );
+  await page.route(`**/v1/generations/${root}/replies`, (route) =>
+    route.fulfill({
+      status: 202,
+      json: { generationId: next, streamUrl: `/v1/generations/${next}/stream` },
+    }),
+  );
+  await page.route(`**/v1/generations/${next}/stream`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: sse(reply("Bravo, $x = 5$ !", 2, "solved")),
+    }),
+  );
+  await openSolver(page);
+
+  await expect(page.getByRole("heading", { name: fr.solver.history.title })).toBeVisible();
+  await expectNoA11yViolations(page);
+  await page.getByRole("link", { name: new RegExp(fr.solver.history.typeTutor) }).click();
+
+  await expect(page.getByText("Oui. Et ensuite ?")).toBeVisible();
+  await expect(page.getByText("J'enlève 5")).toBeVisible();
+  await expect(page.getByText(fr.solver.tutor.examBadge)).toBeVisible();
+
+  await page.getByLabel(fr.solver.tutor.replyLabel).fill("x = 5");
+  await page.getByRole("button", { name: fr.solver.tutor.send }).click();
+  await expect(page.getByText(fr.solver.tutor.solved)).toBeVisible();
+});
+
+test("historique : un exercice introuvable ramène au formulaire", async ({ page }) => {
+  await signIn(page, newEmail());
+  await declareBirth(page, thisYear - 20);
+  await page.goto(`/exercice?e=${randomUUID()}`);
+  await waitHydrated(page);
+
+  await expect(page.getByText(fr.solver.history.notFound)).toBeVisible();
+  await expect(page.getByLabel(fr.solver.inputLabel)).toBeVisible();
 });

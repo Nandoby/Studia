@@ -338,6 +338,14 @@
       "line3018": "Bullying and online violence (France)",
       "emergency": "If you are in immediate danger, call 15 or 112.",
       "adult": "You can also talk to an adult you trust: a parent, a teacher, the school nurse or a counsellor."
+    },
+    "history": {
+      "title": "Your recent exercises",
+      "typeSolution": "Explanation",
+      "typeTutor": "Guided exercise",
+      "loading": "Finding your exercise…",
+      "notFound": "This exercise can’t be found. You can start a new one.",
+      "loadError": "We can’t load this exercise right now. Try again in a moment."
     }
   }
 }

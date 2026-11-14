@@ -4,7 +4,13 @@
 //   de l'étape suivante, le détail et la réponse ne viennent que si l'élève les demande ;
 // - « Guide-moi » (STU-024, ADR-0009) : Studia pose des questions, l'élève trouve. En mode
 //   contrôle, Studia ne donne jamais la réponse.
-import { CreateGenerationResponse, GENERATION_INPUT_MAX } from "@studia/schemas";
+import {
+  CreateGenerationResponse,
+  ExerciseDetail,
+  ExerciseList,
+  GENERATION_INPUT_MAX,
+  type ExerciseSummary,
+} from "@studia/schemas";
 
 definePageMeta({
   middleware: [
@@ -17,8 +23,10 @@ definePageMeta({
   ],
 });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const localePath = useLocalePath();
+const route = useRoute();
+const router = useRouter();
 
 useSeoMeta({ title: () => t("solver.metaTitle"), robots: "noindex" });
 
@@ -33,7 +41,12 @@ const exam = ref(false);
 /** Envoi de l'énoncé en cours (mode « Guide-moi » : la discussion s'ouvre à la réponse de l'API). */
 const starting = ref(false);
 /** Exercice guidé en cours : son premier tour et le flux de la première question. */
-const tutor = ref<{ conversationId: string; streamUrl: string; exam: boolean } | null>(null);
+const tutor = ref<{
+  conversationId: string;
+  streamUrl: string | null;
+  exam: boolean;
+  initial?: TutorState;
+} | null>(null);
 
 /** L'énoncé envoyé, réaffiché au-dessus des étapes. */
 const statement = ref("");
@@ -72,6 +85,8 @@ const actionLabel = computed(() => {
 const workVisible = (index: number) => index < reveal.value.shown - 1 || reveal.value.work;
 
 const { follow, close: closeStream } = useGenerationStream();
+const followSolution = (streamUrl: string) =>
+  follow(streamUrl, (event) => (solution.value = applyEvent(solution.value, event)), interrupt);
 
 /** Le flux s'est arrêté sans fin annoncée : les étapes déjà reçues restent consultables. */
 function interrupt() {
@@ -108,12 +123,11 @@ async function submit() {
         exam: exam.value,
       };
     } else {
-      follow(
-        response.streamUrl,
-        (event) => (solution.value = applyEvent(solution.value, event)),
-        interrupt,
-      );
+      followSolution(response.streamUrl);
     }
+    // L'adresse garde l'exercice : un rechargement le réaffiche (STU-086).
+    openId.value = response.generationId;
+    await router.replace({ query: { e: response.generationId } });
     await nextTick();
     document.getElementById("exercice-titre")?.focus();
   } catch (err) {
@@ -130,15 +144,96 @@ async function submit() {
   }
 }
 
-async function restart() {
+function reset() {
   closeStream();
   tutor.value = null;
   solution.value = emptySolution();
   reveal.value = hiddenReveal();
+}
+
+async function restart() {
+  reset();
   input.value = "";
+  openId.value = null;
+  await router.replace({ query: {} });
+  void loadRecent();
   await nextTick();
   field.value?.focus();
 }
+
+// --- Historique (STU-086) : exercice rouvert depuis l'adresse, et liste des derniers exercices.
+/** L'exercice affiché, pour ne pas le recharger quand on vient d'écrire son identifiant dans l'adresse. */
+const openId = ref<string | null>(null);
+const loading = ref(false);
+const loadError = ref<"notFound" | "loadError" | null>(null);
+const recent = ref<ExerciseSummary[]>([]);
+
+const dateFormat = computed(
+  () => new Intl.DateTimeFormat(locale.value, { day: "numeric", month: "long" }),
+);
+
+async function loadRecent() {
+  try {
+    recent.value = ExerciseList.parse(await $fetch("/v1/generations")).exercises;
+  } catch {
+    // La liste est un confort : sans elle, le formulaire reste utilisable.
+    recent.value = [];
+  }
+}
+
+async function open(id: string) {
+  reset();
+  openId.value = id;
+  loading.value = true;
+  loadError.value = null;
+  try {
+    const detail = ExerciseDetail.parse(await $fetch(`/v1/generations/${id}`));
+    if (openId.value !== id) return;
+    statement.value = detail.input;
+    if (detail.type === "tutor") {
+      tutor.value = {
+        conversationId: detail.id,
+        streamUrl: detail.pending?.streamUrl ?? null,
+        exam: detail.exam,
+        initial: tutorFromDetail(detail),
+      };
+    } else {
+      const restored = solutionFromDetail(detail);
+      solution.value = restored.solution;
+      reveal.value = restored.reveal;
+      if (detail.pending && !detail.solution) followSolution(detail.pending.streamUrl);
+    }
+  } catch (err) {
+    if (openId.value !== id) return;
+    if (httpStatusOf(err) === 401) return navigateTo(localePath("/connexion"));
+    openId.value = null;
+    loadError.value = httpStatusOf(err) === 404 ? "notFound" : "loadError";
+    void loadRecent();
+  } finally {
+    if (openId.value === id || openId.value === null) loading.value = false;
+  }
+}
+
+const idInAddress = () => {
+  const value = route.query.e;
+  return typeof value === "string" && value ? value : null;
+};
+
+onMounted(() => {
+  // L'adresse décide : un identifiant rouvre l'exercice, son absence ramène au formulaire.
+  watch(
+    idInAddress,
+    (id) => {
+      if (id === openId.value) return;
+      if (id) return void open(id);
+      reset();
+      openId.value = null;
+      void loadRecent();
+    },
+    { immediate: true },
+  );
+  if (!idInAddress()) void loadRecent();
+});
 </script>
 
 <template>
@@ -153,8 +248,10 @@ async function restart() {
         </p>
       </header>
 
+      <p v-if="loading" role="status" class="text-ink-muted">{{ t("solver.history.loading") }}</p>
+
       <form
-        v-if="!started"
+        v-else-if="!started"
         class="flex flex-col gap-4 rounded-card bg-surface p-6 forced-colors:border md:p-8"
         novalidate
         @submit.prevent="submit"
@@ -204,17 +301,51 @@ async function restart() {
         </p>
       </form>
 
+      <template v-if="!started && !loading">
+        <p aria-live="polite" class="font-medium">
+          {{ loadError ? t(`solver.history.${loadError}`) : "" }}
+        </p>
+        <section
+          v-if="recent.length"
+          aria-labelledby="derniers-exercices"
+          class="flex flex-col gap-4"
+        >
+          <h2 id="derniers-exercices" class="text-statement">{{ t("solver.history.title") }}</h2>
+          <ul class="flex flex-col gap-3">
+            <li v-for="exercise in recent" :key="exercise.id">
+              <NuxtLinkLocale
+                :to="{ path: '/exercice', query: { e: exercise.id } }"
+                class="flex flex-col gap-1 rounded-card bg-surface px-5 py-4 text-ink no-underline forced-colors:border"
+              >
+                <span class="text-sm text-ink-muted">
+                  {{
+                    t(
+                      exercise.type === "tutor"
+                        ? "solver.history.typeTutor"
+                        : "solver.history.typeSolution",
+                    )
+                  }}
+                  · {{ dateFormat.format(new Date(exercise.createdAt)) }}
+                </span>
+                <span class="line-clamp-2 font-medium">{{ exercise.excerpt }}</span>
+              </NuxtLinkLocale>
+            </li>
+          </ul>
+        </section>
+      </template>
+
       <StudyTutorChat
-        v-else-if="tutor"
+        v-if="tutor && !loading"
         :key="tutor.conversationId"
         :conversation-id="tutor.conversationId"
         :stream-url="tutor.streamUrl"
         :statement="statement"
         :exam="tutor.exam"
+        :initial="tutor.initial"
         @restart="restart"
       />
 
-      <div v-else class="flex flex-col gap-8">
+      <div v-if="started && !tutor && !loading" class="flex flex-col gap-8">
         <UiCard as="div" class="flex flex-col gap-2">
           <h2 class="text-sm font-medium text-ink-muted">{{ t("solver.statement") }}</h2>
           <p class="whitespace-pre-wrap">{{ statement }}</p>

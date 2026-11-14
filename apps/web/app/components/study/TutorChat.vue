@@ -8,9 +8,12 @@ import { CreateGenerationResponse, TUTOR_MESSAGE_MAX } from "@studia/schemas";
 const props = defineProps<{
   /** Premier tour de l'exercice : les messages suivants s'y rattachent. */
   conversationId: string;
-  streamUrl: string;
+  /** Flux de la réponse en cours ; null pour un exercice rouvert où c'est à l'élève d'écrire. */
+  streamUrl: string | null;
   statement: string;
   exam: boolean;
+  /** Fil d'un exercice rouvert depuis l'historique ; absent pour un exercice qui démarre. */
+  initial?: TutorState;
 }>();
 const emit = defineEmits<{ restart: [] }>();
 
@@ -18,7 +21,7 @@ const { t } = useI18n();
 const localePath = useLocalePath();
 const { follow } = useGenerationStream();
 
-const state = ref<TutorState>(startedTutor());
+const state = ref<TutorState>(props.initial ?? startedTutor());
 const draft = ref("");
 const draftError = ref<string | undefined>();
 type SendError = "busy" | "reply" | "rate_limited";
@@ -60,7 +63,9 @@ function listen(streamUrl: string) {
     () => giveBack(failTutorTurn(state.value)),
   );
 }
-onMounted(() => listen(props.streamUrl));
+onMounted(() => {
+  if (props.streamUrl) listen(props.streamUrl);
+});
 
 async function send() {
   if (waiting.value) return;
