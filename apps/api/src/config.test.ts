@@ -33,8 +33,17 @@ describe("loadConfig", () => {
   });
 
   it("normalise WEB_ORIGIN en origine (sans chemin ni slash final)", () => {
-    expect(loadConfig({ ...base, WEB_ORIGIN: "https://app.studia.test/fr/" }).webOrigin).toBe(
-      "https://app.studia.test",
+    expect(loadConfig({ ...base, WEB_ORIGIN: "http://localhost:3005/fr/" }).webOrigin).toBe(
+      "http://localhost:3005",
+    );
+  });
+
+  it("réserve NODE_ENV=development à un site local", () => {
+    expect(() => loadConfig({ ...base, WEB_ORIGIN: "https://app.studia.test" })).toThrow(
+      /réservé à un site local/,
+    );
+    expect(() => loadConfig({ ...base, BETTER_AUTH_URL: "https://app.studia.test" })).toThrow(
+      /réservé à un site local/,
     );
   });
 

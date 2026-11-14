@@ -75,6 +75,15 @@ const EnvSchema = z
         message: "E2E_MAGIC_LINK_RATE_MAX réservé aux tests locaux (NODE_ENV=test, site en local)",
       });
     }
+    // En développement, l'API accepte le site local sur n'importe quel port (STU-091) :
+    // ce mode ne doit jamais servir un site joignable d'ailleurs.
+    if (env.NODE_ENV === "development" && !(local(env.WEB_ORIGIN) && local(env.BETTER_AUTH_URL))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["NODE_ENV"],
+        message: "NODE_ENV=development réservé à un site local (WEB_ORIGIN et BETTER_AUTH_URL)",
+      });
+    }
     const s3 = [env.S3_ENDPOINT, env.S3_BUCKET, env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY];
     if (s3.some(Boolean) && !s3.every(Boolean)) {
       ctx.addIssue({

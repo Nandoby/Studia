@@ -200,7 +200,8 @@
       "signOut": "Sign out",
       "signOutError": "Sign-out failed. Try again in a moment.",
       "ready": "Your account is ready.",
-      "solve": "Explain an exercise"
+      "solve": "Explain an exercise",
+      "upload": "Upload a lesson"
     },
     "age": {
       "title": "Your date of birth",
@@ -346,6 +347,56 @@
       "loading": "Finding your exercise…",
       "notFound": "This exercise can’t be found. You can start a new one.",
       "loadError": "We can’t load this exercise right now. Try again in a moment."
+    }
+  },
+  "documents": {
+    "metaTitle": "Your documents",
+    "title": "Upload your lesson",
+    "lead": "A photo or a PDF of your lesson or exercise: you’ll find it here, filed with the others.",
+    "drop": {
+      "title": "Drag your files here",
+      "choose": "Choose files",
+      "hint": "JPEG, PNG or WebP images up to {image}, PDFs up to {pdf}.",
+      "tooMany": "The queue is full: {max} files at a time. Upload the others afterwards."
+    },
+    "uploads": {
+      "title": "Uploads in progress",
+      "waiting": "Waiting…",
+      "sending": "Uploading: {percent}%",
+      "progress": "Uploading {name}",
+      "checking": "Checking the file…",
+      "cancel": "Cancel",
+      "cancelName": "Cancel the upload of {name}",
+      "dismiss": "Remove",
+      "dismissName": "Remove {name} from the list",
+      "received": "{name} has been received.",
+      "failed": "{name} couldn’t be uploaded. {reason}"
+    },
+    "errors": {
+      "too_large": "This file is too big: {image} at most for an image, {pdf} for a PDF.",
+      "unsupported_type": "This type of file isn’t accepted. Upload a JPEG, PNG or WebP image, or a PDF.",
+      "empty": "This file is empty.",
+      "rate_limited": "You’re going a bit fast. Wait a minute, then try again.",
+      "too_many_pending": "Too many uploads at once. Wait for them to finish, then try again.",
+      "storage_unavailable": "Uploads are unavailable right now. Try again in a moment.",
+      "generic": "The upload didn’t go through. Try again in a moment."
+    },
+    "list": {
+      "title": "Your documents",
+      "loading": "Fetching your documents…",
+      "loadError": "Your documents can’t be shown right now. Try again in a moment.",
+      "empty": "You haven’t uploaded anything yet.",
+      "kindImage": "Image",
+      "kindPdf": "PDF",
+      "delete": "Delete",
+      "deleteName": "Delete {name}",
+      "confirm": "Yes, delete",
+      "confirmName": "Yes, delete {name}",
+      "keep": "Keep",
+      "keepName": "Keep {name}",
+      "deleted": "{name} has been deleted.",
+      "deleteError": "Deleting {name} failed. Try again in a moment.",
+      "retry": "Try again"
     }
   }
 }

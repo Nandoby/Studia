@@ -1,0 +1,155 @@
+import { expect, test, type Page } from "@playwright/test";
+import { expectNoA11yViolations, fr, waitHydrated } from "./fixtures.ts";
+import { declareBirth, newEmail, signIn, thisYear } from "./journeys.ts";
+
+// Dépôt de fichiers (STU-016, ADR-0011), de bout en bout : annonce à l'API, envoi direct du
+// navigateur au stockage S3 local (docker-compose), contrôle par l'API. Rien n'est simulé.
+
+/** Image PNG d'un pixel : le contrôle de l'API lit les premiers octets du fichier. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+const named = (message: string, name: string) => message.replace("{name}", name);
+
+async function openDocuments(page: Page) {
+  await signIn(page, newEmail());
+  await declareBirth(page, thisYear - 20);
+  await page.getByRole("link", { name: fr.auth.space.upload }).click();
+  await expect(page.getByRole("heading", { level: 1, name: fr.documents.title })).toBeVisible();
+  await waitHydrated(page);
+  await expect(page.getByText(fr.documents.list.empty)).toBeVisible();
+}
+
+const pick = (page: Page, name: string, mimeType: string, buffer: Buffer) =>
+  page.getByTestId("fichiers").setInputFiles({ name, mimeType, buffer });
+
+test("dépôt : une image est envoyée, contrôlée, listée puis supprimée", async ({ page }) => {
+  await openDocuments(page);
+  await expectNoA11yViolations(page);
+
+  // Le bouton ouvre le sélecteur de fichiers du système.
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: fr.documents.drop.choose }).click();
+  await (
+    await chooser
+  ).setFiles({ name: "cours de maths.png", mimeType: "image/png", buffer: PNG });
+
+  const received = page.getByRole("listitem").filter({ hasText: "cours de maths" });
+  await expect(received).toContainText(fr.documents.list.kindImage);
+  await expect(page.getByText(fr.documents.list.empty)).toBeHidden();
+  await expect(
+    page.getByText(named(fr.documents.uploads.received, "cours de maths.png")),
+  ).toBeAttached();
+  await expectNoA11yViolations(page);
+
+  // Après un rechargement, le document vient de l'API.
+  await page.reload();
+  await waitHydrated(page);
+  await expect(received).toBeVisible();
+
+  // Suppression en deux temps : la confirmation prend le focus, « Garder » le rend.
+  const title = "cours de maths";
+  const deleteButton = page.getByRole("button", {
+    name: named(fr.documents.list.deleteName, title),
+  });
+  const confirmButton = page.getByRole("button", {
+    name: named(fr.documents.list.confirmName, title),
+  });
+  await deleteButton.click();
+  await expect(confirmButton).toBeFocused();
+  await page.getByRole("button", { name: named(fr.documents.list.keepName, title) }).click();
+  await expect(deleteButton).toBeFocused();
+  await deleteButton.click();
+  await confirmButton.click();
+  await expect(page.getByText(fr.documents.list.empty)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: fr.documents.list.title }),
+  ).toBeFocused();
+
+  await page.reload();
+  await waitHydrated(page);
+  await expect(page.getByText(fr.documents.list.empty)).toBeVisible();
+});
+
+test("dépôt : un fichier refusé est expliqué, rien n'est gardé", async ({ page }) => {
+  await openDocuments(page);
+
+  // Type refusé avant tout envoi, ici par glisser-déposer.
+  await page.getByTestId("depot").evaluate((zone) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["bonjour"], "notes.txt", { type: "text/plain" }));
+    for (const type of ["dragover", "drop"]) {
+      zone.dispatchEvent(
+        new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }),
+      );
+    }
+  });
+  const refused = page.getByRole("listitem").filter({ hasText: "notes.txt" });
+  await expect(refused).toContainText(fr.documents.errors.unsupported_type);
+  await expectNoA11yViolations(page);
+  await page
+    .getByRole("button", { name: named(fr.documents.uploads.dismissName, "notes.txt") })
+    .click();
+  await expect(refused).toBeHidden();
+
+  // Faux PNG : le type annoncé passe, le contrôle des premiers octets par l'API le refuse.
+  await pick(page, "faux.png", "image/png", Buffer.from("<html><script>alert(1)</script></html>"));
+  await expect(page.getByRole("listitem").filter({ hasText: "faux.png" })).toContainText(
+    fr.documents.errors.unsupported_type,
+  );
+  await page.reload();
+  await waitHydrated(page);
+  await expect(page.getByText(fr.documents.list.empty)).toBeVisible();
+});
+
+test("dépôt : un envoi annulé ne laisse rien", async ({ page }) => {
+  await openDocuments(page);
+  // L'envoi au stockage est retenu, le temps d'annuler.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/incoming\//, async (route) => {
+    await held;
+    await route.abort().catch(() => undefined);
+  });
+
+  await pick(page, "brouillon.png", "image/png", PNG);
+  const row = page.getByRole("listitem").filter({ hasText: "brouillon.png" });
+  await expect(row.getByRole("progressbar")).toBeVisible();
+  await expectNoA11yViolations(page);
+
+  // Le dépôt annoncé est retiré de l'API : il ne compte plus parmi les dépôts en attente.
+  const discarded = page.waitForResponse(
+    (response) => response.request().method() === "DELETE" && response.status() === 204,
+  );
+  await page
+    .getByRole("button", { name: named(fr.documents.uploads.cancelName, "brouillon.png") })
+    .click();
+  await discarded;
+  release();
+  await expect(row).toBeHidden();
+  // La ligne a disparu : le focus repart du bouton de dépôt.
+  await expect(page.getByRole("button", { name: fr.documents.drop.choose })).toBeFocused();
+
+  await page.reload();
+  await waitHydrated(page);
+  await expect(page.getByText(fr.documents.list.empty)).toBeVisible();
+});
+
+test.describe("dépôt, thème sombre", () => {
+  test.use({ colorScheme: "dark" });
+
+  test("aucune violation WCAG 2.2 AA avec un document reçu et un refus", async ({ page }) => {
+    await openDocuments(page);
+    await pick(page, "schéma.png", "image/png", PNG);
+    await expect(page.getByRole("listitem").filter({ hasText: "schéma" })).toContainText(
+      fr.documents.list.kindImage,
+    );
+    await pick(page, "notes.txt", "text/plain", Buffer.from("bonjour"));
+    await expect(page.getByRole("listitem").filter({ hasText: "notes.txt" })).toContainText(
+      fr.documents.errors.unsupported_type,
+    );
+    await expectNoA11yViolations(page);
+  });
+});

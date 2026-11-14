@@ -73,6 +73,20 @@ production : stockage S3 hébergé en UE (ADR-0002), en HTTPS, bucket privé pro
 
 - Le bucket de production doit autoriser le site en CORS (PUT, en-tête `content-type`), et la
   politique de sécurité du site doit autoriser l'envoi vers le stockage (écran de dépôt).
+- Règle CORS du bucket de production, à poser à son provisionnement : origine = l'origine exacte
+  du site (ni joker ni reprise de l'origine reçue), méthode `PUT` seulement, en-tête de requête
+  `content-type` seulement, sans identifiants (`Access-Control-Allow-Credentials` absent). Le
+  navigateur n'envoie aucun cookie au stockage. Le stockage local (SeaweedFS, développement et
+  CI) accepte toute origine : il n'écoute que sur `127.0.0.1` et ne contient que des données de
+  test ; ses identifiants, publics dans le dépôt, ne servent jamais ailleurs.
+- Le site n'a pas encore de politique de sécurité de contenu (ticket à part). Quand elle
+  arrivera, `connect-src` devra contenir l'origine du stockage en plus de `'self'`.
+- Écran de dépôt (`/documents`) : contrôle local du type et de la taille pour répondre tout de
+  suite, un fichier envoyé à la fois, dix en file au plus, progression, annulation. Ces contrôles
+  sont un confort : seule l'API décide. Le navigateur n'envoie au stockage que l'en-tête
+  `content-type` du type annoncé. Un dépôt annoncé qui échoue ou est annulé est supprimé
+  aussitôt, pour ne pas compter parmi les dépôts en attente ; si la réponse du contrôle se perd,
+  l'écran relit le document avant de conclure à un échec.
 - Un fichier compte deux écritures (arrivée puis copie) : coût négligeable devant la garantie.
 
 ## Reste à faire
