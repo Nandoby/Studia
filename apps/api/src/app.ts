@@ -8,6 +8,8 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import pkg from "../package.json" with { type: "json" };
+import type { ObjectStore } from "@studia/storage";
+import { documentRoutes } from "./modules/documents/routes.ts";
 import type { AuthService } from "./modules/identity/auth.ts";
 import type { ConsentService } from "./modules/identity/consent.ts";
 import { guardianRoutes, meRoutes } from "./modules/identity/routes.ts";
@@ -31,6 +33,8 @@ export interface AppDeps {
   events: GenerationEventBus;
   /** File des générations, traitée par le worker. */
   queue: GenerationQueue;
+  /** Stockage des fichiers déposés ; absent si non configuré. */
+  store?: ObjectStore | undefined;
   /** Déclenché à l'arrêt de l'API : ferme les flux SSE ouverts. */
   shutdown?: AbortSignal;
   /** Adresse IP de la socket cliente (absente dans les tests sans serveur). */
@@ -91,6 +95,12 @@ export function createApp(deps: AppDeps) {
   );
   app.route("/v1/generations", generationRoutes(deps));
   app.route("/v1/generations", generationHistoryRoutes(deps));
+  // Le fichier lui-même ne passe pas par l'API : seulement son annonce (nom, type, taille).
+  app.use("/v1/documents/*", smallBody);
+  app.route(
+    "/v1/documents",
+    documentRoutes({ ...deps, rateLimit: (key, rule) => deps.consent.allow(key, rule) }),
+  );
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((err, c) => {

@@ -29,5 +29,23 @@ services:
       timeout: 3s
       retries: 30
 
+  # Stockage de fichiers compatible S3 (STU-016, ADR-0011). En production : hébergeur UE.
+  s3:
+    image: chrislusf/seaweedfs:4.53
+    command: server -dir=/data -s3 -s3.port=8333 -volume.max=20
+    environment:
+      AWS_ACCESS_KEY_ID: studia
+      AWS_SECRET_ACCESS_KEY: studia-dev-secret
+    ports:
+      - "127.0.0.1:58333:8333"
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
   pgdata:
+  s3data:

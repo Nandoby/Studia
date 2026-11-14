@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { createDb } from "@studia/db";
 import { createRedisEventBus, GENERATE_QUEUE, type GenerateJob } from "@studia/events";
+import { createS3Store } from "@studia/storage";
 import { Queue } from "bullmq";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
@@ -27,6 +28,12 @@ generateQueue.on("error", () => {});
 // Les flux SSE restent ouverts longtemps : sans les fermer, l'arrêt propre attendrait leur fin.
 const stopping = new AbortController();
 
+const store = config.storage ? createS3Store(config.storage) : undefined;
+// Hors production, le bucket du stockage local est créé au besoin ; en production il est provisionné.
+if (store && config.env !== "production") {
+  store.ensureBucket().catch(() => console.warn("Stockage S3 injoignable : dépôt indisponible."));
+}
+
 const mailer = createMailer(config);
 const auth = createAuthService({ config, authDb: authPool.db, mailer });
 const consent = createConsentService({
@@ -46,6 +53,7 @@ const app = createApp({
       await generateQueue.add("generate", { generationId }, { jobId: generationId });
     },
   },
+  store,
   shutdown: stopping.signal,
   clientIp: (c) => getConnInfo(c).remote.address,
 });

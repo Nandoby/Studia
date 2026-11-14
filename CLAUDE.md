@@ -52,6 +52,7 @@ apps/worker      BullMQ TS (ingest.*, generate.*, retention-purge, cost-ledger)
 apps/worker-py   Parsing PDF/PPTX
 packages/schemas Zod partagés (contrats API, sorties LLM)
 packages/events  Événements des générations (tampon Redis/Valkey, reprise SSE)
+packages/storage Stockage des fichiers (S3 compatible, URL signées, type réel des fichiers)
 packages/prompts Prompts versionnés + évals
 packages/fsrs    Planification des révisions
 packages/ui      Design system Studia
@@ -82,6 +83,11 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
   rapide) ; rien n'est publié avant le verdict, un verdict illisible vaut refus de répondre. `blocked` → refus neutre,
   `distress` → message de soutien et numéros d'aide (`StudyHelpLines`), jamais d'alerte automatique.
   Limite de débit par compte sur la création de générations.
+- Dépôt de fichiers (ADR-0011) : annonce (`POST /v1/documents`), envoi direct du navigateur au
+  stockage par URL signée (zone `incoming/`), puis contrôle (`POST /v1/documents/:id/complete`) :
+  copie vers `documents/`, taille et type réels (`sniffMime`), enregistrement par
+  `confirmUpload` (fonction SQL `studia_confirm_upload`). Stockage uniquement via `ObjectStore`
+  (`@studia/storage`) ; la clé de stockage n'est jamais envoyée au navigateur.
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via
@@ -126,7 +132,7 @@ pnpm --filter @studia/api deploy --prod <dossier>   # artefact de prod (ADR-0003
 cd apps/worker-py && python -m pytest
 
 cp .env.example .env     # une fois
-pnpm db:up               # Postgres 16 + pgvector (127.0.0.1:54320) et Valkey (63790)
+pnpm db:up               # Postgres 16 + pgvector (127.0.0.1:54320), Valkey (63790), S3 local (58333)
 pnpm db:migrate          # applique packages/db/drizzle
 pnpm db:dev-roles        # active LOGIN pour studia_api / studia_auth (dev uniquement)
 pnpm db:generate         # nouvelle migration après modification du schéma
