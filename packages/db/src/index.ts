@@ -16,7 +16,18 @@ export {
   conversationTurns,
   type ConversationTurn,
 } from "./generation-lifecycle.ts";
-export { confirmUpload, documentKey, incomingKey } from "./document-lifecycle.ts";
+export {
+  claimDocumentIngest,
+  completeDocumentIngest,
+  confirmUpload,
+  documentKey,
+  failDocumentIngest,
+  incomingKey,
+  INGEST_STALE_MINUTES,
+  sweepDocumentIngests,
+  type ClaimedDocument,
+  type DocumentIngestFailure,
+} from "./document-lifecycle.ts";
 export { LOGIN_ROLES, type LoginRole } from "./roles.ts";
 // Opérateurs réexportés : les apps n'importent pas drizzle-orm directement (une seule copie
 // des types, même quand une dépendance tire une autre variante de drizzle-orm).

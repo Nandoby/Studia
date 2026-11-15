@@ -62,6 +62,11 @@ export const documents = pgTable(
     subject: text(),
     status: documentStatus().notNull().default("uploaded"),
     error: text(),
+    /** Lecture du fichier par le modèle (STU-018) : modèle utilisé et coût, pour le suivi. */
+    ingestModel: text(),
+    ingestCostMicroEur: bigint({ mode: "number" }),
+    /** Début de la lecture en cours : repère les lectures restées bloquées. */
+    ingestStartedAt: timestamp(tz),
     /** Date de purge du fichier brut (30 jours par défaut). */
     retentionUntil: timestamp(tz),
     createdAt: timestamp(tz).notNull().defaultNow(),
@@ -76,6 +81,15 @@ export const documents = pgTable(
     index("documents_retention_idx")
       .on(t.retentionUntil)
       .where(sql`${t.retentionUntil} is not null`),
+    // Balai des lectures (STU-018) : seuls les documents en transit figurent dans ces index.
+    index("documents_ingest_running_idx")
+      .on(t.ingestStartedAt)
+      .where(sql`${t.status} = 'processing'`),
+    index("documents_ingest_waiting_idx")
+      .on(t.createdAt)
+      .where(
+        sql`${t.status} = 'uploaded' and ${t.kind} = 'image' and ${t.storageKey} is not null and ${t.deletedAt} is null`,
+      ),
     check(
       "documents_sizes_non_negative",
       sql`coalesce(${t.bytes}, 0) >= 0 and coalesce(${t.pageCount}, 0) >= 0 and coalesce(${t.durationS}, 0) >= 0`,
@@ -91,6 +105,8 @@ export const documents = pgTable(
       withCheck: sql`${t.ownerId} = ${currentUserId}
         and ${t.storageKey} is null and ${t.status} = 'uploaded' and ${t.error} is null
         and ${t.retentionUntil} is null and ${t.deletedAt} is null
+        and ${t.ingestModel} is null and ${t.ingestCostMicroEur} is null
+        and ${t.ingestStartedAt} is null
         and (select studia_current_user_has_full_access())`,
       // Mode restreint (STU-012, ADR-0005) : pas de dépôt sans âge déclaré, ni pour un
       // moins de 15 ans sans consentement parental actif. Fonction créée par la migration 0006.

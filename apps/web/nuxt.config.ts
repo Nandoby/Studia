@@ -23,6 +23,8 @@ export default defineNuxtConfig({
     "/en/exercice": { headers: { "cache-control": "private, no-store" } },
     "/documents": { headers: { "cache-control": "private, no-store" } },
     "/en/documents": { headers: { "cache-control": "private, no-store" } },
+    "/documents/**": { headers: { "cache-control": "private, no-store" } },
+    "/en/documents/**": { headers: { "cache-control": "private, no-store" } },
     "/connexion": { headers: { "cache-control": "private, no-store" } },
     "/en/connexion": { headers: { "cache-control": "private, no-store" } },
   },

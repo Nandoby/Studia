@@ -1,7 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { createDb, documents, eq, users } from "@studia/db";
+import {
+  claimDocumentIngest,
+  completeDocumentIngest,
+  createDb,
+  documents,
+  eq,
+  failDocumentIngest,
+  users,
+} from "@studia/db";
 import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
-import { CreateDocumentResponse, DocumentList, DocumentSummary } from "@studia/schemas";
+import {
+  CreateDocumentResponse,
+  DocumentList,
+  DocumentPages,
+  DocumentSummary,
+} from "@studia/schemas";
 import { createMemoryStore, createS3Store, StorageError, type MemoryStore } from "@studia/storage";
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +40,10 @@ describe.skipIf(!baseUrl)("dépôt de fichiers (STU-016)", () => {
   let store: MemoryStore;
   let app: Hono;
   let allowed = true;
+  let queued: string[] = [];
+  let queueDown = false;
+  /** Règle de débit refusée (morceau de sa clé), pour en tester une seule. */
+  let limited: string | null = null;
 
   // Session factice : l'identité vient d'un en-tête de test. Base et RLS sont réelles.
   const auth: AuthService = {
@@ -81,9 +98,23 @@ describe.skipIf(!baseUrl)("dépôt de fichiers (STU-016)", () => {
   beforeEach(() => {
     store = createMemoryStore();
     allowed = true;
+    queued = [];
+    queueDown = false;
+    limited = null;
     app = new Hono().route(
       "/v1/documents",
-      documentRoutes({ auth, apiDb: apiPool.db, store, rateLimit: async () => allowed }),
+      documentRoutes({
+        auth,
+        apiDb: apiPool.db,
+        store,
+        rateLimit: async (key) => allowed && !(limited !== null && key.includes(limited)),
+        ingest: {
+          enqueue: async (id) => {
+            if (queueDown) throw new Error("Redis");
+            queued.push(id);
+          },
+        },
+      }),
     );
   });
 
@@ -234,6 +265,101 @@ describe.skipIf(!baseUrl)("dépôt de fichiers (STU-016)", () => {
     expect(await rowOf(id)).toBeDefined();
     expect((await rowOf(pending))?.storageKey).toBeNull();
     expect((await call(user, "GET", "/pas-un-uuid")).status).toBe(404);
+  });
+
+  const photo = { filename: "cahier.jpg", mime: "image/jpeg" };
+
+  /** Ce que fait le worker : prise en charge, puis texte lu ou échec. */
+  async function workerReads(id: string, pages: string[] | "unreadable") {
+    const claimed = await claimDocumentIngest(owner.db, id);
+    if (!claimed) throw new Error("document non pris en charge");
+    const { attempt } = claimed;
+    if (pages === "unreadable") {
+      await failDocumentIngest(owner.db, id, { attempt, error: "unreadable" });
+    } else {
+      await completeDocumentIngest(owner.db, id, { attempt, pages, model: "m", costMicroEur: 5 });
+    }
+  }
+
+  it("plafonne par jour les photos, lues sans crédit, pas les PDF", async () => {
+    const user = await newUser();
+    limited = "createImage";
+    const res = await announce(user, { ...photo, bytes: JPEG.byteLength });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "rate_limited" });
+    expect((await announce(user)).status).toBe(201);
+  });
+
+  it("met en file la lecture d'une photo reçue, pas celle d'un PDF", async () => {
+    const user = await newUser();
+    const image = await deposit(user, JPEG, photo);
+    expect(DocumentSummary.parse(await image.res.json())).toMatchObject({
+      reading: "pending",
+      readingError: null,
+    });
+    const pdf = await deposit(user, PDF);
+    expect(DocumentSummary.parse(await pdf.res.json()).reading).toBe("unsupported");
+    expect(queued).toEqual([image.id]);
+
+    // Un second contrôle du même document ne le remet pas en file.
+    await call(user, "POST", `/${image.id}/complete`);
+    expect(queued).toEqual([image.id]);
+  });
+
+  it("garde le dépôt si la file est indisponible", async () => {
+    queueDown = true;
+    const user = await newUser();
+    const { res } = await deposit(user, JPEG, photo);
+    expect(res.status).toBe(200);
+    expect(DocumentSummary.parse(await res.json())).toMatchObject({
+      received: true,
+      reading: "pending",
+    });
+  });
+
+  it("rend le texte lu à son propriétaire seulement, une fois la lecture finie", async () => {
+    const user = await newUser();
+    const other = await newUser();
+    const { id } = await deposit(user, JPEG, photo);
+    expect((await call(user, "GET", `/${id}/pages`)).status).toBe(409);
+
+    await workerReads(id, ["# Pythagore\n\n$a^2+b^2=c^2$"]);
+
+    const res = await call(user, "GET", `/${id}/pages`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(DocumentPages.parse(await res.json())).toEqual({
+      pages: [{ index: 0, text: "# Pythagore\n\n$a^2+b^2=c^2$" }],
+    });
+    const text = await (await call(user, "GET", `/${id}`)).text();
+    expect(DocumentSummary.parse(JSON.parse(text)).reading).toBe("ready");
+    // Ni le coût ni le modèle ne sortent de l'API.
+    expect(text).not.toMatch(/ingest|cost|model/i);
+
+    expect((await call(other, "GET", `/${id}/pages`)).status).toBe(404);
+    expect((await call(user, "GET", "/pas-un-id/pages")).status).toBe(404);
+    expect((await call(null, "GET", `/${id}/pages`)).status).toBe(401);
+  });
+
+  it("donne le motif d'une lecture en échec, jamais un texte libre", async () => {
+    const user = await newUser();
+    const { id } = await deposit(user, JPEG, photo);
+    await workerReads(id, "unreadable");
+    const read = async () =>
+      DocumentSummary.parse(await (await call(user, "GET", `/${id}`)).json());
+    expect(await read()).toMatchObject({ reading: "failed", readingError: "unreadable" });
+
+    await owner.db.update(documents).set({ error: "détail interne" }).where(eq(documents.id, id));
+    expect((await read()).readingError).toBe("unavailable");
+    expect((await call(user, "GET", `/${id}/pages`)).status).toBe(409);
+  });
+
+  it("supprime le texte lu avec le document", async () => {
+    const user = await newUser();
+    const { id } = await deposit(user, JPEG, photo);
+    await workerReads(id, ["texte"]);
+    expect((await call(user, "DELETE", `/${id}`)).status).toBe(204);
+    expect((await call(user, "GET", `/${id}/pages`)).status).toBe(404);
   });
 
   it("liste les documents reçus, sans les dépôts en attente", async () => {

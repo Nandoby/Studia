@@ -14,7 +14,26 @@ describe("loadConfig (worker)", () => {
       databaseUrl: base.DATABASE_URL,
       redisUrl: base.REDIS_URL,
       llm: { provider: "anthropic", apiKey: "cle", forceTier: "fast" },
+      storage: null,
     });
+  });
+
+  it("charge le stockage quand il est configuré en entier", () => {
+    const s3 = {
+      S3_ENDPOINT: "http://127.0.0.1:58333",
+      S3_BUCKET: "studia-dev",
+      S3_ACCESS_KEY_ID: "studia",
+      S3_SECRET_ACCESS_KEY: "secret",
+    };
+    expect(loadConfig({ ...base, ...s3 }).storage).toEqual({
+      endpoint: "http://127.0.0.1:58333",
+      bucket: "studia-dev",
+      region: "us-east-1",
+      accessKeyId: "studia",
+      secretAccessKey: "secret",
+    });
+    expect(() => loadConfig({ ...base, ...s3, S3_BUCKET: "" })).toThrow(/vont ensemble/);
+    expect(() => loadConfig({ ...base, ...s3, NODE_ENV: "production" })).toThrow(/HTTPS/);
   });
 
   it("démarre sans clé d'API : l'IA est indisponible", () => {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Dépôt de fichiers (STU-016, ADR-0011) : l'élève dépose une photo ou un PDF, le navigateur
 // l'envoie directement au stockage, puis l'API le contrôle. Seuls les fichiers contrôlés
-// apparaissent dans la liste.
+// apparaissent dans la liste. Une photo reçue est ensuite lue par l'application (STU-018) : la
+// liste suit cette lecture et mène au texte obtenu.
 import { DocumentList, UPLOAD_TYPES, type DocumentSummary } from "@studia/schemas";
 
 definePageMeta({
@@ -61,6 +62,57 @@ async function loadDocuments() {
 }
 onMounted(loadDocuments);
 
+// --- Lecture des photos reçues : la liste est relue tant qu'une lecture est en cours.
+let polls = 0;
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+/** Page quittée : une relecture encore en vol ne touche plus à rien et n'en relance aucune. */
+let left = false;
+const reading = computed(() => documents.value.some(isReading));
+
+async function pollReadings() {
+  pollTimer = undefined;
+  try {
+    const fetched = DocumentList.parse(await $fetch("/v1/documents")).documents;
+    if (left) return;
+    const merged = mergeReadings(documents.value, fetched);
+    documents.value = merged.documents;
+    for (const doc of merged.finished) {
+      void announce(
+        doc.reading === "ready"
+          ? t("documents.reading.readyAnnounce", { name: doc.title })
+          : t("documents.reading.failedAnnounce", {
+              name: doc.title,
+              reason: t(`documents.reading.failed.${doc.readingError ?? "unavailable"}`),
+            }),
+      );
+    }
+  } catch (err) {
+    if (left) return;
+    if (httpStatusOf(err) === 401) return navigateTo(localePath("/connexion"));
+    // Panne passagère : on réessaie au passage suivant.
+  }
+  schedulePoll();
+}
+function schedulePoll() {
+  // Au-delà, on cesse d'attendre : l'état sera à jour au prochain affichage de la page.
+  if (left || pollTimer || !reading.value || polls >= READING_POLL_MAX) return;
+  polls++;
+  pollTimer = setTimeout(() => void pollReadings(), READING_POLL_MS);
+}
+watch(reading, (active) => {
+  if (active) schedulePoll();
+});
+onBeforeUnmount(() => {
+  left = true;
+  clearTimeout(pollTimer);
+});
+
+/** Ce que l'application a fait du fichier : en cours de lecture, lu, ou pourquoi elle n'a pas pu. */
+const readingText = (doc: DocumentSummary) =>
+  doc.reading === "failed"
+    ? t(`documents.reading.failed.${doc.readingError ?? "unavailable"}`)
+    : t(`documents.reading.${doc.reading}`);
+
 const dateFormat = computed(
   () => new Intl.DateTimeFormat(locale.value, { day: "numeric", month: "long" }),
 );
@@ -78,6 +130,9 @@ const { items, add, cancel } = useDocumentUpload({
     if (document.activeElement?.id === `envoi-${item.key}`) void focusOn("choisir");
     documents.value = [received, ...documents.value.filter((d) => d.id !== received.id)];
     listState.value = "ready";
+    // Nouveau dépôt : on recommence à attendre, même si une lecture précédente a traîné.
+    polls = 0;
+    schedulePoll();
     void announce(t("documents.uploads.received", { name: item.name }));
   },
   onFailed(item, error) {
@@ -308,36 +363,53 @@ async function remove(target: DocumentSummary) {
             <div class="flex min-w-0 flex-col gap-1">
               <span class="font-medium break-words text-ink">{{ doc.title }}</span>
               <span class="text-sm text-ink-muted">{{ describe(doc) }}</span>
-            </div>
-            <div v-if="confirming === doc.id" class="flex flex-wrap gap-2">
-              <UiButton
-                :id="`confirmer-${doc.id}`"
-                size="sm"
-                :loading="deleting"
-                :aria-label="t('documents.list.confirmName', { name: doc.title })"
-                @click="remove(doc)"
+              <span
+                class="text-sm"
+                :class="doc.reading === 'failed' ? 'font-medium text-danger' : 'text-ink-muted'"
+                :data-reading="doc.reading"
               >
-                {{ t("documents.list.confirm") }}
-              </UiButton>
+                {{ readingText(doc) }}
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <NuxtLinkLocale
+                v-if="doc.reading === 'ready'"
+                :to="`/documents/${doc.id}`"
+                :class="buttonClasses({ variant: 'secondary', size: 'sm' })"
+                :aria-label="t('documents.reading.openName', { name: doc.title })"
+              >
+                {{ t("documents.reading.open") }}
+              </NuxtLinkLocale>
+              <div v-if="confirming === doc.id" class="flex flex-wrap gap-2">
+                <UiButton
+                  :id="`confirmer-${doc.id}`"
+                  size="sm"
+                  :loading="deleting"
+                  :aria-label="t('documents.list.confirmName', { name: doc.title })"
+                  @click="remove(doc)"
+                >
+                  {{ t("documents.list.confirm") }}
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  size="sm"
+                  :aria-label="t('documents.list.keepName', { name: doc.title })"
+                  @click="keep(doc.id)"
+                >
+                  {{ t("documents.list.keep") }}
+                </UiButton>
+              </div>
               <UiButton
+                v-else
+                :id="`supprimer-${doc.id}`"
                 variant="secondary"
                 size="sm"
-                :aria-label="t('documents.list.keepName', { name: doc.title })"
-                @click="keep(doc.id)"
+                :aria-label="t('documents.list.deleteName', { name: doc.title })"
+                @click="askDelete(doc.id)"
               >
-                {{ t("documents.list.keep") }}
+                {{ t("documents.list.delete") }}
               </UiButton>
             </div>
-            <UiButton
-              v-else
-              :id="`supprimer-${doc.id}`"
-              variant="secondary"
-              size="sm"
-              :aria-label="t('documents.list.deleteName', { name: doc.title })"
-              @click="askDelete(doc.id)"
-            >
-              {{ t("documents.list.delete") }}
-            </UiButton>
           </li>
         </ul>
       </section>

@@ -35,6 +35,8 @@ export interface AppDeps {
   queue: GenerationQueue;
   /** Stockage des fichiers déposés ; absent si non configuré. */
   store?: ObjectStore | undefined;
+  /** File des lectures de documents, traitée par le worker (STU-018). */
+  ingest?: { enqueue(documentId: string): Promise<void> } | undefined;
   /** Déclenché à l'arrêt de l'API : ferme les flux SSE ouverts. */
   shutdown?: AbortSignal;
   /** Adresse IP de la socket cliente (absente dans les tests sans serveur). */

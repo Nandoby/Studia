@@ -2,6 +2,7 @@ import {
   confirmUpload,
   desc,
   documentKey,
+  documentPages,
   documents,
   eq,
   incomingKey,
@@ -14,6 +15,8 @@ import {
   CreateDocumentResponse,
   DOCUMENT_TITLE_MAX,
   DocumentList,
+  DocumentPages,
+  DocumentReadingError,
   DocumentSummary,
   UPLOAD_TYPES,
 } from "@studia/schemas";
@@ -28,6 +31,8 @@ export interface DocumentDeps {
   apiDb: Db;
   /** Stockage des fichiers ; absent si non configuré (les routes répondent alors 503). */
   store?: ObjectStore | undefined;
+  /** File des lectures (STU-018) ; absente dans certains tests : le balai du worker rattrape. */
+  ingest?: { enqueue(documentId: string): Promise<void> } | undefined;
   rateLimit?: (key: string, rule: { windowMs: number; max: number }) => Promise<boolean>;
 }
 
@@ -36,11 +41,15 @@ const UPLOAD_TTL_S = 15 * 60;
 /** Dépôts annoncés et pas encore confirmés, par élève, sur la dernière heure. */
 const MAX_PENDING = 10;
 const LIST_SIZE = 50;
+/** Pages rendues d'un coup : la limite de pages d'un PDF (ADR-0011). */
+const MAX_PAGES = 300;
 const RATE_RULES = {
   create: [
     { windowMs: 60_000, max: 20 },
     { windowMs: 3_600_000, max: 100 },
   ],
+  // Chaque photo reçue est lue par le modèle, sans crédit (ADR-0012) : plafond par jour.
+  createImage: [{ windowMs: 86_400_000, max: 60 }],
   // Chaque contrôle interroge le stockage : borné lui aussi.
   complete: [{ windowMs: 60_000, max: 60 }],
 } as const;
@@ -54,6 +63,8 @@ const COLUMNS = {
   mime: documents.mime,
   bytes: documents.bytes,
   storageKey: documents.storageKey,
+  status: documents.status,
+  error: documents.error,
   createdAt: documents.createdAt,
 };
 interface Row {
@@ -63,7 +74,20 @@ interface Row {
   mime: string | null;
   bytes: number | null;
   storageKey: string | null;
+  status: "uploaded" | "processing" | "ready" | "failed";
+  error: string | null;
   createdAt: Date;
+}
+
+/** Les PDF sont reçus mais pas encore lus (ticket à part) : jamais mis en file. */
+const readable = (row: Pick<Row, "kind">) => row.kind === "image";
+
+function readingOf(row: Row) {
+  if (row.status === "ready") return "ready" as const;
+  if (row.status === "failed") return "failed" as const;
+  return readable(row) || row.status === "processing"
+    ? ("pending" as const)
+    : ("unsupported" as const);
 }
 
 /** Ce que voit le navigateur : jamais la clé de stockage. */
@@ -75,6 +99,12 @@ const summary = (row: Row) =>
     mime: row.mime,
     bytes: row.bytes ?? 0,
     received: row.storageKey !== null,
+    reading: readingOf(row),
+    // Code connu seulement : jamais un texte libre venu de la base.
+    readingError:
+      row.status === "failed"
+        ? (DocumentReadingError.safeParse(row.error).data ?? "unavailable")
+        : null,
     createdAt: row.createdAt.toISOString(),
   });
 
@@ -136,6 +166,9 @@ export function documentRoutes(deps: DocumentDeps) {
     }
     const file = parsed.data;
     const userId = c.get("userId");
+    if (UPLOAD_TYPES[file.mime].kind === "image" && (await tooFast(c, "createImage"))) {
+      return c.json({ error: "rate_limited" }, 429);
+    }
 
     const created = await withUser(deps.apiDb, userId, async (tx) => {
       // Même fonction que la policy d'insertion : un refus lisible plutôt qu'une erreur de RLS.
@@ -237,6 +270,14 @@ export function documentRoutes(deps: DocumentDeps) {
       }
       const confirmed = await find(userId, id);
       if (!confirmed) return c.json({ error: "not_found" }, 404);
+      // Lecture du fichier par le worker. File indisponible : le dépôt reste acquis, le balai
+      // du worker remettra le document en file.
+      if (readable(confirmed)) {
+        await deps.ingest?.enqueue(id).catch((err: unknown) => {
+          const name = err instanceof Error ? err.name : "?";
+          console.error(JSON.stringify({ level: "error", scope: "ingest-enqueue", name }));
+        });
+      }
       return c.json(summary(confirmed));
     });
   });
@@ -261,6 +302,27 @@ export function documentRoutes(deps: DocumentDeps) {
     if (!row) return c.json({ error: "not_found" }, 404);
     c.header("cache-control", "no-store");
     return c.json(summary(row));
+  });
+
+  // GET /v1/documents/:id/pages — le texte lu par l'application, sous la RLS de l'élève.
+  routes.get("/:id/pages", async (c) => {
+    const id = c.req.param("id");
+    const userId = c.get("userId");
+    const row = UUID.test(id) ? await find(userId, id.toLowerCase()) : undefined;
+    if (!row) return c.json({ error: "not_found" }, 404);
+    if (row.status !== "ready") return c.json({ error: "not_ready" }, 409);
+    const pages = await withUser(deps.apiDb, userId, (tx) =>
+      tx
+        .select({ index: documentPages.pageIndex, text: documentPages.textMd })
+        .from(documentPages)
+        .where(eq(documentPages.documentId, row.id))
+        .orderBy(documentPages.pageIndex)
+        .limit(MAX_PAGES),
+    );
+    c.header("cache-control", "no-store");
+    return c.json(
+      DocumentPages.parse({ pages: pages.map((p) => ({ index: p.index, text: p.text ?? "" })) }),
+    );
   });
 
   // DELETE /v1/documents/:id — le fichier d'abord, puis la ligne : si le stockage est en panne,

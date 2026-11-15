@@ -15,7 +15,16 @@ export type ModelId = (typeof MODELS)[ModelTier];
 export const MODEL_TIERS = ["fast", "default", "deep"] as const satisfies readonly ModelTier[];
 
 export type Task =
-  "classify" | "moderate" | "extract_cards" | "solution" | "tutor" | "notes" | "quiz" | "summary";
+  | "classify"
+  | "moderate"
+  | "extract_cards"
+  | "solution"
+  | "tutor"
+  | "notes"
+  | "quiz"
+  | "summary"
+  /** Lecture d'une photo de cours ou d'un PDF scanné (STU-018). */
+  | "transcribe";
 
 const FAST_TASKS: ReadonlySet<Task> = new Set(["classify", "moderate", "extract_cards"]);
 
