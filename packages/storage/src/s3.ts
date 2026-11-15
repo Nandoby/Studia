@@ -74,6 +74,33 @@ export function createS3Store(config: S3Config): S3Store {
       return Buffer.concat(chunks).subarray(0, length);
     },
 
+    async read(key, maxBytes) {
+      const res = await call(urlOf(key), {});
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new StorageError("read", res.status);
+      }
+      if (Number(res.headers.get("content-length") ?? 0) > maxBytes) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new StorageError("read", 413);
+      }
+      const reader = res.body?.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = (await reader?.read()) ?? { done: true, value: undefined };
+        if (done || !value) break;
+        total += value.byteLength;
+        // La limite est tenue pendant la lecture : la taille annoncée ne fait pas foi.
+        if (total > maxBytes) {
+          await reader?.cancel().catch(() => undefined);
+          throw new StorageError("read", 413);
+        }
+        chunks.push(value);
+      }
+      return Buffer.concat(chunks);
+    },
+
     async copy(from, to) {
       const res = await call(urlOf(to), {
         method: "PUT",

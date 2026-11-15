@@ -32,3 +32,10 @@ export {
   moderationUserMessage,
   parseModeration,
 } from "./moderation.ts";
+export {
+  parseTranscription,
+  TRANSCRIBE_PROMPT,
+  transcribeMessages,
+  TRANSCRIPTION_MAX_CHARS,
+  type PageImage,
+} from "./transcribe.ts";

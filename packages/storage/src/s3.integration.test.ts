@@ -47,6 +47,22 @@ describe.skipIf(!configured)("stockage S3 (STU-016)", () => {
     await store.delete(k);
   });
 
+  it("lit le fichier entier, et refuse celui qui dépasse la limite demandée", async () => {
+    const k = key();
+    const signed = await store.presignPut(k, {
+      mime: "application/pdf",
+      bytes: pdf.byteLength,
+      expiresS: 60,
+    });
+    await upload(signed.url, signed.headers, pdf);
+
+    const whole = await store.read(k, pdf.byteLength);
+    expect(Buffer.from(whole).equals(Buffer.from(pdf))).toBe(true);
+    await expect(store.read(k, pdf.byteLength - 1)).rejects.toMatchObject({ status: 413 });
+    await store.delete(k);
+    await expect(store.read(k, 10)).rejects.toMatchObject({ status: 404 });
+  });
+
   it("refuse un envoi d'une autre taille ou d'un autre type que ceux signés", async () => {
     const k = key();
     const signed = await store.presignPut(k, { mime: "application/pdf", bytes: 100, expiresS: 60 });

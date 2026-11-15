@@ -397,6 +397,31 @@
       "deleted": "{name} est supprimé.",
       "deleteError": "La suppression de {name} a échoué. Réessaie dans un instant.",
       "retry": "Réessayer"
+    },
+    "reading": {
+      "pending": "Lecture du texte en cours…",
+      "ready": "Texte lu",
+      "unsupported": "La lecture des PDF arrive bientôt",
+      "failed": {
+        "unreadable": "On n’a pas réussi à lire cette photo. Reprends-la bien à plat, avec plus de lumière.",
+        "too_long": "Cette page contient trop de texte pour être lue d’un coup. Prends-la en deux photos.",
+        "unsupported": "Ce type de fichier n’est pas encore lu.",
+        "unavailable": "La lecture n’a pas pu se faire pour l’instant. Supprime ce fichier et dépose-le de nouveau dans un moment."
+      },
+      "open": "Voir le texte",
+      "openName": "Voir le texte de {name}",
+      "readyAnnounce": "Le texte de {name} est prêt.",
+      "failedAnnounce": "La lecture de {name} a échoué : {reason}"
+    },
+    "text": {
+      "metaTitle": "Texte du cours",
+      "back": "Retour à tes documents",
+      "lead": "Voici ce que l’application a lu dans ta photo. Vérifie que rien ne manque avant de t’en servir.",
+      "loading": "On ouvre ton document…",
+      "notFound": "Ce document n’existe pas ou a été supprimé.",
+      "loadError": "Impossible d’afficher ce document pour l’instant. Réessaie dans un moment.",
+      "retry": "Réessayer",
+      "page": "Page {n}"
     }
   }
 }

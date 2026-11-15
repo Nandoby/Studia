@@ -24,6 +24,12 @@ export function createMemoryStore(): MemoryStore {
       if (!object) throw new StorageError("read", 404);
       return object.subarray(0, length);
     },
+    read: async (key, maxBytes) => {
+      const object = objects.get(key);
+      if (!object) throw new StorageError("read", 404);
+      if (object.byteLength > maxBytes) throw new StorageError("read", 413);
+      return object;
+    },
     copy: async (from, to) => {
       const object = objects.get(from);
       if (!object) throw new StorageError("copy", 404);

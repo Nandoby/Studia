@@ -256,6 +256,22 @@ export const CreateDocumentRequest = z
   });
 export type CreateDocumentRequest = z.infer<typeof CreateDocumentRequest>;
 
+/**
+ * Où en est la lecture du fichier par l'application (STU-018). `unsupported` : type de fichier
+ * reçu mais pas encore lu (PDF).
+ */
+export const DocumentReading = z.enum(["pending", "ready", "failed", "unsupported"]);
+export type DocumentReading = z.infer<typeof DocumentReading>;
+
+/** Motif d'une lecture en échec, traduit côté site. */
+export const DocumentReadingError = z.enum([
+  "unreadable",
+  "too_long",
+  "unsupported",
+  "unavailable",
+]);
+export type DocumentReadingError = z.infer<typeof DocumentReadingError>;
+
 export const DocumentSummary = z.object({
   id: z.uuid(),
   kind: z.enum(["image", "pdf"]),
@@ -264,9 +280,17 @@ export const DocumentSummary = z.object({
   bytes: z.number().int(),
   /** Faux tant que le fichier n'a pas été reçu et contrôlé. */
   received: z.boolean(),
+  reading: DocumentReading,
+  readingError: DocumentReadingError.nullable(),
   createdAt: z.string(),
 });
 export type DocumentSummary = z.infer<typeof DocumentSummary>;
+
+/** GET /v1/documents/:id/pages : le texte lu, page par page (Markdown, formules en LaTeX). */
+export const DocumentPages = z.object({
+  pages: z.array(z.object({ index: z.number().int().min(0), text: z.string() })),
+});
+export type DocumentPages = z.infer<typeof DocumentPages>;
 
 export const DocumentList = z.object({ documents: z.array(DocumentSummary) });
 export type DocumentList = z.infer<typeof DocumentList>;

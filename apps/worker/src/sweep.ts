@@ -29,3 +29,32 @@ export async function sweepStaleGenerations(deps: SweepDeps): Promise<number> {
     console.log(JSON.stringify({ level: "info", job: "sweep", failed: ids.length }));
   return ids.length;
 }
+
+export interface IngestSweepDeps {
+  /** Clôt les lectures bloquées et renvoie les documents reçus jamais mis en file. */
+  sweep(): Promise<{ failed: number; waiting: string[] }>;
+  enqueue(documentId: string): Promise<void>;
+}
+
+/**
+ * Balai des lectures de documents (STU-018) : les lectures bloquées passent en échec, et les
+ * photos reçues pendant que la file était indisponible y sont remises. Ne lève jamais.
+ */
+export async function sweepDocumentIngests(deps: IngestSweepDeps): Promise<number> {
+  try {
+    const { failed, waiting } = await deps.sweep();
+    let lost = 0;
+    for (const id of waiting) await deps.enqueue(id).catch(() => void lost++);
+    if (failed > 0 || waiting.length > 0) {
+      // `lost` : file indisponible, ces documents seront repris au passage suivant.
+      const requeued = waiting.length - lost;
+      console.log(JSON.stringify({ level: "info", job: "ingest-sweep", failed, requeued, lost }));
+    }
+    return failed + waiting.length;
+  } catch (err) {
+    console.error(
+      JSON.stringify({ level: "error", job: "ingest-sweep", name: (err as Error)?.name ?? "?" }),
+    );
+    return 0;
+  }
+}

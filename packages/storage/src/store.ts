@@ -22,6 +22,11 @@ export interface ObjectStore {
   head(key: string): Promise<{ bytes: number } | null>;
   /** Les `length` premiers octets de l'objet (moins s'il est plus court). */
   readStart(key: string, length: number): Promise<Uint8Array>;
+  /**
+   * L'objet entier, en mémoire. Refuse (`StorageError` 413) un objet de plus de `maxBytes` :
+   * l'appelant fixe la limite d'après ce qu'il attend, jamais d'après ce que le stockage annonce.
+   */
+  read(key: string, maxBytes: number): Promise<Uint8Array>;
   /** Copie côté stockage, sans faire transiter le fichier. */
   copy(from: string, to: string): Promise<void>;
   /** Sans erreur si l'objet n'existe pas. */

@@ -88,6 +88,11 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
   copie vers `documents/`, taille et type réels (`sniffMime`), enregistrement par
   `confirmUpload` (fonction SQL `studia_confirm_upload`). Stockage uniquement via `ObjectStore`
   (`@studia/storage`) ; la clé de stockage n'est jamais envoyée au navigateur.
+- Lecture des documents (ADR-0012) : après le contrôle, l'API met un job dans la file `ingest` ;
+  le worker prépare la photo (`sharp`, sans métadonnées), la fait recopier par le modèle
+  (`TRANSCRIBE_PROMPT`, Markdown + LaTeX) et enregistre `document_pages` (`claimDocumentIngest`,
+  `completeDocumentIngest`, `failDocumentIngest`). Gratuit pour l'élève, coût noté sur le
+  document. Le texte lu est une donnée non fiable, jamais écrite dans les journaux.
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via

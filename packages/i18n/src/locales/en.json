@@ -397,6 +397,31 @@
       "deleted": "{name} has been deleted.",
       "deleteError": "Deleting {name} failed. Try again in a moment.",
       "retry": "Try again"
+    },
+    "reading": {
+      "pending": "Reading the text…",
+      "ready": "Text read",
+      "unsupported": "PDF reading is coming soon",
+      "failed": {
+        "unreadable": "We couldn’t read this photo. Take it again, flat and with more light.",
+        "too_long": "This page has too much text to read in one go. Take it as two photos.",
+        "unsupported": "This kind of file isn’t read yet.",
+        "unavailable": "Reading didn’t work this time. Delete this file and upload it again in a moment."
+      },
+      "open": "See the text",
+      "openName": "See the text of {name}",
+      "readyAnnounce": "The text of {name} is ready.",
+      "failedAnnounce": "Reading {name} failed: {reason}"
+    },
+    "text": {
+      "metaTitle": "Course text",
+      "back": "Back to your documents",
+      "lead": "This is what the app read in your photo. Check nothing is missing before you use it.",
+      "loading": "Opening your document…",
+      "notFound": "This document doesn’t exist or has been deleted.",
+      "loadError": "This document can’t be shown right now. Try again in a moment.",
+      "retry": "Try again",
+      "page": "Page {n}"
     }
   }
 }

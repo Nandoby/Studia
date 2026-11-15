@@ -8,4 +8,10 @@ export {
 } from "./bus.ts";
 export { createMemoryEventBus } from "./memory.ts";
 export { createRedisEventBus } from "./redis.ts";
-export { GENERATE_QUEUE, type GenerateJob } from "./queue.ts";
+export {
+  GENERATE_QUEUE,
+  INGEST_QUEUE,
+  ingestJobOptions,
+  type GenerateJob,
+  type IngestJob,
+} from "./queue.ts";

@@ -1,7 +1,14 @@
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { createDb } from "@studia/db";
-import { createRedisEventBus, GENERATE_QUEUE, type GenerateJob } from "@studia/events";
+import {
+  createRedisEventBus,
+  GENERATE_QUEUE,
+  INGEST_QUEUE,
+  ingestJobOptions,
+  type GenerateJob,
+  type IngestJob,
+} from "@studia/events";
 import { createS3Store } from "@studia/storage";
 import { Queue } from "bullmq";
 import { createApp } from "./app.ts";
@@ -25,6 +32,11 @@ const generateQueue = new Queue<GenerateJob>(GENERATE_QUEUE, {
   defaultJobOptions: { attempts: 1, removeOnComplete: 1000, removeOnFail: 1000 },
 });
 generateQueue.on("error", () => {});
+// Lecture des documents déposés (STU-018) : un job par document, réessayé par la file.
+const ingestQueue = new Queue<IngestJob>(INGEST_QUEUE, {
+  connection: { url: config.redisUrl, enableOfflineQueue: false },
+});
+ingestQueue.on("error", () => {});
 // Les flux SSE restent ouverts longtemps : sans les fermer, l'arrêt propre attendrait leur fin.
 const stopping = new AbortController();
 
@@ -54,6 +66,11 @@ const app = createApp({
     },
   },
   store,
+  ingest: {
+    enqueue: async (documentId) => {
+      await ingestQueue.add("ingest", { documentId }, ingestJobOptions(documentId));
+    },
+  },
   shutdown: stopping.signal,
   clientIp: (c) => getConnInfo(c).remote.address,
 });
@@ -64,7 +81,13 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
 
 const shutdown = createShutdown({
   server,
-  resources: [apiPool.close, authPool.close, events.close, () => generateQueue.close()],
+  resources: [
+    apiPool.close,
+    authPool.close,
+    events.close,
+    () => generateQueue.close(),
+    () => ingestQueue.close(),
+  ],
 });
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => {
