@@ -14,6 +14,19 @@ const baseURL = `http://127.0.0.1:${port}`;
 const apiURL = `http://127.0.0.1:${apiPort}`;
 const isCI = Boolean(process.env.CI);
 
+/**
+ * Redis des tests : une base à part de celle du développement. Sans cela, un worker lancé par
+ * `pnpm dev` prendrait les travaux mis en file par l'API de test (lecture des photos déposées)
+ * et appellerait le modèle pour de vrai.
+ */
+function e2eRedisUrl(): string {
+  // Sans variable : l'adresse du docker-compose, que l'API prendrait d'elle-même en base 0.
+  const url = new URL(process.env.REDIS_URL || "redis://127.0.0.1:63790");
+  url.pathname = "/15";
+  return url.toString();
+}
+const redisUrl = e2eRedisUrl();
+
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
@@ -54,6 +67,7 @@ export default defineConfig({
         MAIL_OUTBOX_FILE: OUTBOX_FILE,
         // Demande et ouverture d'un lien comptent toutes deux : 5 ne suffit pas à la suite E2E.
         E2E_MAGIC_LINK_RATE_MAX: "100",
+        REDIS_URL: redisUrl,
       },
     },
     {

@@ -1,7 +1,7 @@
 import type { GenerationType } from "@studia/schemas";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { withUser, type Db } from "./client.ts";
-import { creditLedger, generations, users } from "./schema/index.ts";
+import { creditLedger, documentPages, documents, generations, users } from "./schema/index.ts";
 
 /**
  * Cycle de vie d'une génération (STU-023, ADR-0008).
@@ -15,7 +15,8 @@ export type GenerationStartErrorCode =
   | "too_many_active"
   | "insufficient_credits"
   | "conversation_not_found"
-  | "conversation_full";
+  | "conversation_full"
+  | "document_not_ready";
 
 export class GenerationStartError extends Error {
   readonly code: GenerationStartErrorCode;
@@ -37,6 +38,7 @@ const START_ERRORS: Record<string, GenerationStartErrorCode> = {
   SG002: "insufficient_credits",
   SG005: "conversation_not_found",
   SG006: "conversation_full",
+  SG007: "document_not_ready",
 };
 
 /** Drizzle enveloppe l'erreur Postgres : le code SQLSTATE est sur l'une des causes. */
@@ -56,14 +58,29 @@ function sqlState(err: unknown): string | undefined {
 export async function startGeneration(
   apiDb: Db,
   userId: string,
-  request: { type: GenerationType; input: string; exam?: boolean },
+  request:
+    | { type: "solution" | "tutor"; input: string; exam?: boolean }
+    /** Génération à partir d'un document de l'élève, déjà lu (STU-030). */
+    | { type: "quiz"; documentId: string; locale?: string | undefined },
 ): Promise<string> {
+  const input = "input" in request ? request.input : null;
+  const exam = "exam" in request ? (request.exam ?? false) : false;
+  const documentId = "documentId" in request ? request.documentId : null;
+  const locale = "locale" in request ? request.locale : undefined;
   return started(() =>
-    withUser(apiDb, userId, (tx) =>
-      tx.execute<{ id: string }>(
-        sql`select studia_start_generation(${request.type}::generation_type, ${request.input}, ${request.exam ?? false}) as id`,
-      ),
-    ),
+    withUser(apiDb, userId, async (tx) => {
+      // La langue de l'interface devient celle du compte : le worker s'adresse à l'élève dans
+      // cette langue. Même transaction que le démarrage ; l'élève a le droit d'écrire ce champ.
+      if (locale) {
+        await tx
+          .update(users)
+          .set({ locale })
+          .where(and(eq(users.id, userId), sql`${users.locale} is distinct from ${locale}`));
+      }
+      return tx.execute<{ id: string }>(
+        sql`select studia_start_generation(${request.type}::generation_type, ${input}, ${exam}, ${documentId}::uuid) as id`,
+      );
+    }),
   );
 }
 
@@ -116,6 +133,10 @@ export interface ClaimedGeneration {
   /** Premier tour de l'exercice guidé auquel ce message appartient ; null pour un premier tour. */
   conversationId: string | null;
   examMode: boolean;
+  /** Document d'où part la génération (quiz) ; null pour un énoncé saisi. */
+  documentId: string | null;
+  /** Langue de l'élève (`users.locale`) : celle dans laquelle on s'adresse à lui. */
+  locale: string;
 }
 
 /**
@@ -141,6 +162,8 @@ export async function claimGeneration(db: Db, id: string): Promise<ClaimedGenera
       input: generations.input,
       conversationId: generations.conversationId,
       examMode: generations.examMode,
+      documentId: generations.documentId,
+      locale: sql<string>`(select u.locale from ${users} u where u.id = ${generations.userId})`,
     });
   return row ?? null;
 }
@@ -255,4 +278,43 @@ export async function failStaleGenerations(db: Db, olderThanMinutes = 15): Promi
     if (await failGeneration(db, id, { error: "timeout" })) failed.push(id);
   }
   return failed;
+}
+
+/** Pages rendues au plus : la limite de pages d'un PDF (ADR-0011). */
+const MAX_PAGES = 300;
+
+/**
+ * Texte lu d'un document, page par page, pour une génération (rôle propriétaire, worker). Null si
+ * le document n'est plus à cet élève, n'est pas lu ou a été supprimé depuis la demande.
+ */
+export async function documentPagesFor(
+  db: Db,
+  documentId: string,
+  userId: string,
+): Promise<string[] | null> {
+  const [document] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.id, documentId),
+        eq(documents.ownerId, userId),
+        eq(documents.status, "ready"),
+        isNull(documents.deletedAt),
+      ),
+    );
+  if (!document) return null;
+  const pages = await db
+    .select({ pageIndex: documentPages.pageIndex, textMd: documentPages.textMd })
+    .from(documentPages)
+    .where(eq(documentPages.documentId, documentId))
+    .orderBy(documentPages.pageIndex)
+    .limit(MAX_PAGES);
+  // Le rang dans le tableau est le rang de la page : une page absente donne un texte vide.
+  const texts: string[] = [];
+  for (const page of pages) {
+    while (texts.length < page.pageIndex) texts.push("");
+    texts.push(page.textMd ?? "");
+  }
+  return texts;
 }

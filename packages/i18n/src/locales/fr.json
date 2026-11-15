@@ -423,5 +423,59 @@
       "retry": "Réessayer",
       "page": "Page {n}"
     }
+  },
+  "quiz": {
+    "start": "M’entraîner sur ce cours",
+    "startHint": "Quelques questions tirées de ton cours. Un quiz utilise un crédit.",
+    "startErrors": {
+      "insufficient_credits": "Tu as utilisé tous tes crédits de ce mois-ci. Ils reviennent au début du mois prochain.",
+      "too_many_active": "Un quiz ou une explication est déjà en cours. Attends la fin, puis réessaie.",
+      "rate_limited": "Tu vas un peu vite. Attends une minute, puis réessaie.",
+      "document_not_ready": "Ce cours n’est plus disponible. Reviens à tes documents.",
+      "generic": "Le quiz n’a pas pu démarrer. Réessaie dans un instant."
+    },
+    "preparing": "On prépare ton quiz…",
+    "preparingHint": "Studia relit ton cours et écrit les questions. Ça prend moins d’une minute.",
+    "title": "Quiz",
+    "titleFor": "Quiz : {title}",
+    "backToCourse": "Retour au cours",
+    "backToDocuments": "Retour à tes documents",
+    "notFound": "Ce quiz n’existe pas ou a été supprimé.",
+    "loadError": "Impossible d’afficher ce quiz pour l’instant. Réessaie dans un moment.",
+    "retry": "Réessayer",
+    "failed": {
+      "moderated": "Studia ne peut pas préparer de quiz sur ce document. Dépose un cours ou un exercice.",
+      "document_unavailable": "Ce cours a été supprimé : le quiz n’a pas pu être préparé. Ton crédit t’a été rendu.",
+      "document_too_long": "Ce cours est trop long pour un seul quiz. Ton crédit t’a été rendu.",
+      "invalid_output": "Studia n’a pas trouvé assez de matière dans ce cours pour écrire un quiz. Ton crédit t’a été rendu.",
+      "generic": "Le quiz n’a pas pu être préparé. Ton crédit t’a été rendu, tu peux réessayer."
+    },
+    "progress": "Question {n} sur {total}",
+    "trueFalseLegend": "Vrai ou faux ?",
+    "true": "Vrai",
+    "false": "Faux",
+    "choicesLegend": "Choisis une réponse",
+    "validate": "Valider",
+    "next": "Question suivante",
+    "finish": "Voir mon résultat",
+    "correct": "Bonne réponse",
+    "incorrect": "Pas tout à fait",
+    "rightAnswer": "La bonne réponse :",
+    "source": "Dans ton cours",
+    "sourcePage": "Dans ton cours, page {n}",
+    "result": {
+      "title": "Ton résultat",
+      "score": "{score} sur {total}",
+      "all": "Tout juste. Ce cours est bien en place.",
+      "some": "Regarde ci-dessous ce qui est à revoir, puis refais le quiz.",
+      "none": "Ce n’est pas grave, c’est en se trompant qu’on apprend. Relis ton cours, puis refais le quiz.",
+      "reviewTitle": "À revoir",
+      "yourAnswer": "Ta réponse :",
+      "again": "Refaire ce quiz",
+      "announce": "Quiz terminé. {score} sur {total}."
+    },
+    "slow": "C’est plus long que prévu. Ton quiz se prépare peut-être encore : réessaie dans un instant.",
+    "objective": "Tu t’entraînes sur : {objective}",
+    "model": "Comme dans ton exercice"
   }
 }

@@ -93,6 +93,10 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
   (`TRANSCRIBE_PROMPT`, Markdown + LaTeX) et enregistre `document_pages` (`claimDocumentIngest`,
   `completeDocumentIngest`, `failDocumentIngest`). Gratuit pour l'élève, coût noté sur le
   document. Le texte lu est une donnée non fiable, jamais écrite dans les journaux.
+- Quiz tiré d'un cours (ADR-0013) : `POST /v1/generations` avec `{ type: "quiz", documentId }` ;
+  le worker relit le cours (`documentPagesFor`), le fait classer, puis valide le quiz en entier
+  (`parseQuiz`) : une question dont la citation n'est pas mot pour mot dans le cours est
+  écartée. Lecture par `GET /v1/quizzes/:id`, correction à l'écran, score non enregistré.
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via

@@ -2,7 +2,7 @@
 // Texte lu dans un document déposé (STU-018) : ce que l'application a compris de la photo, page
 // par page. Ce texte vient du modèle, d'après un fichier de l'élève : donnée non fiable, rendue
 // par UiMarkdown (HTML échappé, ni lien ni image, DOMPurify).
-import { DocumentPages, DocumentSummary } from "@studia/schemas";
+import { CreateGenerationResponse, DocumentPages, DocumentSummary } from "@studia/schemas";
 
 definePageMeta({
   middleware: [
@@ -14,7 +14,7 @@ definePageMeta({
   ],
 });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const localePath = useLocalePath();
 const route = useRoute();
 
@@ -55,6 +55,32 @@ const readingText = computed(() => {
     ? t(`documents.reading.failed.${doc.readingError ?? "unavailable"}`)
     : t(`documents.reading.${doc.reading}`);
 });
+
+// --- Quiz sur ce cours (STU-030) : un crédit, puis la page du quiz suit sa préparation.
+const starting = ref(false);
+const startError = ref<QuizStartError | null>(null);
+async function startQuiz() {
+  if (!summary.value || starting.value) return;
+  starting.value = true;
+  startError.value = null;
+  try {
+    const { generationId } = CreateGenerationResponse.parse(
+      await $fetch("/v1/generations", {
+        method: "POST",
+        // La langue de l'interface : celle des consignes et des explications du quiz.
+        body: { type: "quiz", documentId: summary.value.id, locale: locale.value },
+      }),
+    );
+    await navigateTo(localePath(`/quiz/${generationId}`));
+  } catch (err) {
+    const status = httpStatusOf(err);
+    if (status === 401) return navigateTo(localePath("/connexion"));
+    if (status === 403) return navigateTo(localePath("/espace"));
+    startError.value = quizStartErrorOf(apiErrorCode(err));
+  } finally {
+    starting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -87,6 +113,16 @@ const readingText = computed(() => {
           </p>
           <p v-else class="max-w-[48ch] text-ink-muted">{{ t("documents.text.lead") }}</p>
         </header>
+
+        <div v-if="summary.reading === 'ready'" class="flex flex-col items-start gap-2">
+          <UiButton size="lg" :loading="starting" @click="startQuiz">
+            {{ t("quiz.start") }}
+          </UiButton>
+          <p class="text-sm text-ink-muted">{{ t("quiz.startHint") }}</p>
+          <p role="alert" class="font-medium text-danger">
+            {{ startError ? t(`quiz.startErrors.${startError}`) : "" }}
+          </p>
+        </div>
 
         <article
           v-for="page in pages"

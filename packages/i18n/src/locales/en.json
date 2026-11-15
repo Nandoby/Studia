@@ -423,5 +423,59 @@
       "retry": "Try again",
       "page": "Page {n}"
     }
+  },
+  "quiz": {
+    "start": "Practise on this lesson",
+    "startHint": "A few questions drawn from your lesson. A quiz uses one credit.",
+    "startErrors": {
+      "insufficient_credits": "You’ve used all your credits for this month. They come back at the start of next month.",
+      "too_many_active": "A quiz or an explanation is already running. Wait for it to finish, then try again.",
+      "rate_limited": "You’re going a bit fast. Wait a minute, then try again.",
+      "document_not_ready": "This lesson is no longer available. Go back to your documents.",
+      "generic": "The quiz couldn’t start. Try again in a moment."
+    },
+    "preparing": "Preparing your quiz…",
+    "preparingHint": "Studia is rereading your lesson and writing the questions. It takes less than a minute.",
+    "title": "Quiz",
+    "titleFor": "Quiz: {title}",
+    "backToCourse": "Back to the lesson",
+    "backToDocuments": "Back to your documents",
+    "notFound": "This quiz doesn’t exist or has been deleted.",
+    "loadError": "This quiz can’t be shown right now. Try again in a moment.",
+    "retry": "Try again",
+    "failed": {
+      "moderated": "Studia can’t prepare a quiz on this document. Upload a lesson or an exercise.",
+      "document_unavailable": "This lesson was deleted, so the quiz couldn’t be prepared. Your credit has been returned.",
+      "document_too_long": "This lesson is too long for a single quiz. Your credit has been returned.",
+      "invalid_output": "Studia didn’t find enough material in this lesson to write a quiz. Your credit has been returned.",
+      "generic": "The quiz couldn’t be prepared. Your credit has been returned, so you can try again."
+    },
+    "progress": "Question {n} of {total}",
+    "trueFalseLegend": "True or false?",
+    "true": "True",
+    "false": "False",
+    "choicesLegend": "Choose an answer",
+    "validate": "Check",
+    "next": "Next question",
+    "finish": "See my result",
+    "correct": "Correct",
+    "incorrect": "Not quite",
+    "rightAnswer": "The right answer:",
+    "source": "In your lesson",
+    "sourcePage": "In your lesson, page {n}",
+    "result": {
+      "title": "Your result",
+      "score": "{score} out of {total}",
+      "all": "All correct. You know this lesson well.",
+      "some": "Look below at what needs another go, then retake the quiz.",
+      "none": "That’s fine, mistakes are how you learn. Reread your lesson, then retake the quiz.",
+      "reviewTitle": "To review",
+      "yourAnswer": "Your answer:",
+      "again": "Retake this quiz",
+      "announce": "Quiz finished. {score} out of {total}."
+    },
+    "slow": "This is taking longer than expected. Your quiz may still be on its way: try again in a moment.",
+    "objective": "You’re practising: {objective}",
+    "model": "Like in your exercise"
   }
 }
