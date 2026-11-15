@@ -14,6 +14,7 @@ export {
   continueGeneration,
   failStaleGenerations,
   conversationTurns,
+  documentPagesFor,
   type ConversationTurn,
 } from "./generation-lifecycle.ts";
 export {

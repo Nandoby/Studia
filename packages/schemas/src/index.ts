@@ -95,6 +95,17 @@ export const CreateGenerationRequest = z.discriminatedUnion("type", [
     /** Mode examen : fixé au lancement, le tuteur ne donne jamais la réponse. */
     exam: z.boolean().default(false),
   }),
+  /** Quiz tiré d'un cours déposé et déjà lu (STU-030) : pas d'énoncé, le document suffit. */
+  z.object({
+    type: z.literal("quiz"),
+    documentId: z.uuid(),
+    /**
+     * Langue de l'interface de l'élève au moment de la demande : celle des consignes et des
+     * explications du quiz, quelle que soit la langue du document (un exercice d'anglais
+     * s'explique en français à un élève francophone).
+     */
+    locale: z.enum(["fr", "en"]).optional(),
+  }),
 ]);
 export type CreateGenerationRequest = z.infer<typeof CreateGenerationRequest>;
 
@@ -190,6 +201,96 @@ export const ExerciseDetail = z.object({
   pending: CreateGenerationResponse.nullable(),
 });
 export type ExerciseDetail = z.infer<typeof ExerciseDetail>;
+
+/* ── Quiz tiré d'un cours (STU-030, ADR-0013) ──────────────────────────────────────────── */
+
+export const QUIZ_MIN_QUESTIONS = 3;
+export const QUIZ_MAX_QUESTIONS = 5;
+
+/**
+ * Longueur minimale de la citation d'une leçon : en dessous, n'importe quel bout de phrase ferait
+ * l'affaire. Vérifiée par le worker, comme la présence du passage dans le document.
+ */
+export const QUIZ_QUOTE_MIN = 20;
+/** L'exercice pris pour modèle peut être court (« $2^5 =$ »), mais pas un fragment quelconque. */
+export const QUIZ_MODEL_MIN = 6;
+
+/**
+ * Nature du document d'où part le quiz, décidée par le modèle :
+ * - `lesson` : une leçon. Les questions portent sur son contenu, chacune cite le passage qui la
+ *   justifie.
+ * - `practice` : des exercices. Les questions sont de nouveaux exercices sur la même compétence,
+ *   jamais ceux du document (c'est le travail de l'élève).
+ */
+export const QuizKind = z.enum(["lesson", "practice"]);
+export type QuizKind = z.infer<typeof QuizKind>;
+
+/**
+ * Passage du document lié à la question, recopié mot pour mot et retrouvé par le worker : la
+ * phrase qui justifie la réponse (leçon), ou l'exercice pris pour modèle (exercices).
+ */
+export const QuizSource = z.object({
+  page: z.number().int().min(0),
+  quote: z.string().trim().min(QUIZ_MODEL_MIN).max(300),
+});
+
+const quizQuestionBase = {
+  prompt: z.string().trim().min(1).max(500),
+  /** Pourquoi c'est la bonne réponse : montré après que l'élève a répondu. */
+  explanation: z.string().trim().min(1).max(600),
+  /** Toujours présent pour une leçon ; facultatif pour un exercice (rien à citer). */
+  source: QuizSource.nullable(),
+};
+
+export const QuizQuestion = z
+  .discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("mcq"),
+      ...quizQuestionBase,
+      choices: z.array(z.string().trim().min(1).max(200)).min(3).max(4),
+      /** Rang de la bonne réponse dans `choices`. */
+      answer: z.number().int().min(0).max(3),
+    }),
+    z.object({
+      kind: z.literal("true_false"),
+      ...quizQuestionBase,
+      answer: z.boolean(),
+    }),
+  ])
+  .refine((q) => q.kind !== "mcq" || q.answer < q.choices.length, { path: ["answer"] })
+  .refine((q) => q.kind !== "mcq" || new Set(q.choices).size === q.choices.length, {
+    path: ["choices"],
+  });
+export type QuizQuestion = z.infer<typeof QuizQuestion>;
+
+/** Résultat d'une génération `quiz` (`generations.output`), validé en entier avant affichage. */
+export const Quiz = z
+  .object({
+    kind: QuizKind.default("lesson"),
+    /** Ce que le quiz fait travailler, montré à l'élève : « le prétérit des verbes irréguliers ». */
+    objective: z.string().trim().max(200).default(""),
+    questions: z.array(QuizQuestion).min(QUIZ_MIN_QUESTIONS).max(QUIZ_MAX_QUESTIONS),
+  })
+  // Une leçon sans citation ne prouve rien : chaque question doit porter la sienne.
+  .refine((quiz) => quiz.kind !== "lesson" || quiz.questions.every((q) => q.source !== null), {
+    path: ["questions"],
+  });
+export type Quiz = z.infer<typeof Quiz>;
+
+/**
+ * GET /v1/quizzes/:id. `quiz` est null tant que la génération n'a pas abouti ; `error` porte le
+ * code d'échec (`moderated`, `distress`, `llm_unavailable`…). Le document peut avoir été
+ * supprimé depuis : le quiz reste lisible, sans lien vers le cours.
+ */
+export const QuizDetail = z.object({
+  id: z.uuid(),
+  status: ExerciseStatus,
+  document: z.object({ id: z.uuid(), title: z.string() }).nullable(),
+  error: z.string().nullable(),
+  quiz: Quiz.nullable(),
+  createdAt: z.string(),
+});
+export type QuizDetail = z.infer<typeof QuizDetail>;
 
 /** Événements diffusés sur GET /v1/generations/:id/stream (SSE). */
 export const SseEvent = z.discriminatedUnion("type", [

@@ -12,7 +12,13 @@ import {
   moderationFlag,
   moderationUserMessage,
   parseModeration,
+  parseQuiz,
   parseTutorTurn,
+  QUIZ_PROMPT,
+  QUIZ_SOURCE_MAX_CHARS,
+  quizUserMessage,
+  quizDocument,
+  quizText,
   SOLUTION_PROMPT,
   SolutionStreamParser,
   solutionUserMessage,
@@ -32,6 +38,8 @@ export interface GenerationStore {
   fail(id: string, failure: GenerationFailureRecord): Promise<boolean>;
   /** Tours aboutis d'un exercice guidé, du premier au dernier (ADR-0009). */
   turns(conversationId: string): Promise<ConversationTurn[]>;
+  /** Texte lu d'un document de cet élève, page par page ; null s'il n'est plus disponible. */
+  documentPages(documentId: string, userId: string): Promise<string[] | null>;
 }
 
 export interface GenerateDeps {
@@ -56,6 +64,9 @@ export type GenerationFailure =
   | "refused"
   | "truncated"
   | "invalid_output"
+  /** Quiz (ADR-0013) : cours supprimé ou vide depuis la demande, ou trop long pour un seul quiz. */
+  | "document_unavailable"
+  | "document_too_long"
   /** Modération (ADR-0010) : contenu refusé, ou élève en détresse à orienter vers de l'aide. */
   | "moderated"
   | "distress"
@@ -66,6 +77,8 @@ export type GenerationFailure =
 const MAX_TOKENS = 6000;
 /** Un message du tuteur fait quelques phrases. */
 const TUTOR_MAX_TOKENS = 1500;
+/** Cinq questions avec explications et citations, réflexion comprise. */
+const QUIZ_MAX_TOKENS = 8000;
 /** Le verdict de modération tient en une ligne ; au-delà de ce délai, on répond sans lui. */
 const MODERATION_MAX_TOKENS = 200;
 const MODERATION_ATTEMPTS = 2;
@@ -116,6 +129,8 @@ interface RunContext {
   generation: ClaimedGeneration;
   /** Ce que l'élève a écrit pour cette génération : énoncé, ou message au tuteur. */
   input: string;
+  /** Texte du cours, page par page, pour une génération qui part d'un document. */
+  pages: readonly string[];
   show(event: SseEvent): Promise<void>;
 }
 type Runner = (ctx: RunContext) => Promise<{ usage: GenerationUsage; output: unknown }>;
@@ -216,6 +231,39 @@ const runTutor: Runner = async ({ deps, llm, generation, input, show }) => {
   return { usage, output: turn };
 };
 
+/**
+ * Quiz tiré d'un cours (ADR-0013). Le cours est une donnée non fiable, passée dans un bloc à
+ * part. Rien n'est montré avant la fin : le quiz est validé en entier, citations comprises.
+ */
+const runQuiz: Runner = async ({ deps, llm, generation, pages }) => {
+  const result = await withTimeout(deps.timeoutMs ?? 120_000, (abort) =>
+    llm.complete({
+      task: "quiz",
+      system: QUIZ_PROMPT.system,
+      document: quizDocument(pages),
+      messages: [{ role: "user", content: quizUserMessage(generation.locale) }],
+      maxTokens: QUIZ_MAX_TOKENS,
+      signal: abort.signal,
+    }),
+  );
+  const usage = usageOf(result);
+  if (result.stopReason === "refusal") throw new Failure("refused", usage);
+  if (result.stopReason === "max_tokens") throw new Failure("truncated", usage);
+  const quiz = parseQuiz(result.text, pages);
+  if (!quiz) throw new Failure("invalid_output", usage);
+
+  // Un cours piégé peut faire écrire autre chose que des questions de cours, et une citation
+  // exacte ne dit rien du reste : ce qui sera montré est classé à son tour. Sans verdict net
+  // (panne, délai, réponse illisible), le quiz n'est pas montré.
+  const check = await moderate(deps, llm, quizText(quiz));
+  const total = totalUsage(usage, check.usage) ?? usage;
+  if (check.outcome === "unreadable" || check.flags.includes("moderation_unavailable")) {
+    throw new Failure("moderation_failed", total);
+  }
+  if (check.outcome !== "ok") throw new Failure("moderated", total);
+  return { usage: total, output: quiz };
+};
+
 interface Moderation {
   /** « unreadable » : aucun verdict lisible malgré une seconde tentative. */
   outcome: ModerationVerdict["verdict"] | "unreadable";
@@ -291,6 +339,7 @@ function totalUsage(
 const RUNNERS: Partial<Record<ClaimedGeneration["type"], Runner>> = {
   solution: runSolution,
   tutor: runTutor,
+  quiz: runQuiz,
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -314,23 +363,47 @@ export async function processGeneration(deps: GenerateDeps, generationId: string
   try {
     await publish({ type: "status", status: "running" });
     const run = RUNNERS[generation.type];
-    if (!run || !generation.input) throw new Failure("unsupported");
+    if (!run) throw new Failure("unsupported");
+    // Cours supprimé avant le traitement : la génération a perdu son document.
+    if (generation.type === "quiz" && !generation.documentId) {
+      throw new Failure("document_unavailable");
+    }
+    // Une génération part soit d'un énoncé saisi, soit du texte lu d'un document de l'élève.
+    let pages: readonly string[] = [];
+    let input = generation.input;
+    if (generation.documentId) {
+      const read = await deps.store.documentPages(generation.documentId, generation.userId);
+      const text = read ? quizDocument(read).trim() : "";
+      if (!read || text === "") throw new Failure("document_unavailable");
+      // Jamais de coupe silencieuse : un quiz sur un cours tronqué ignorerait la fin.
+      if (text.length > QUIZ_SOURCE_MAX_CHARS) throw new Failure("document_too_long");
+      pages = read;
+      input = text;
+    }
+    if (!input) throw new Failure("unsupported");
     if (!deps.llm) throw new Failure("llm_unavailable");
 
     // La modération part en parallèle de la réponse, pour ne pas retarder la première étape du
     // solveur. Le tuteur répond en un seul bloc : pour lui, on attend le verdict avant d'appeler
     // le modèle principal, sinon un texte refusé coûterait une réponse entière.
-    const verdict = (moderation = moderate(deps, deps.llm, generation.input));
+    // Le texte d'un cours est classé comme un énoncé (ADR-0012) avant de servir à une génération.
+    const verdict = (moderation = moderate(deps, deps.llm, input));
     const allowed = async () => {
       const refusal = refusalOf(await verdict);
       if (refusal) throw refusal;
     };
     if (generation.type !== "solution") await allowed();
+    // Une génération à partir d'un document n'a que ce verdict pour garde-fou : sans lui (panne,
+    // délai dépassé sur un long cours), elle n'a pas lieu. L'élève est remboursé.
+    if (generation.documentId && (await verdict).flags.includes("moderation_unavailable")) {
+      throw new Failure("moderation_failed");
+    }
     const { usage: mainUsage, output } = await run({
       deps,
       llm: deps.llm,
       generation,
-      input: generation.input,
+      input,
+      pages,
       // Tout ce qui est montré à l'élève passe par ici : rien avant le verdict de modération,
       // et c'est ce qui décide du remboursement.
       show: async (event) => {

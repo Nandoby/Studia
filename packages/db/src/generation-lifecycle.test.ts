@@ -8,12 +8,21 @@ import {
   completeGeneration,
   continueGeneration,
   conversationTurns,
+  documentPagesFor,
   failGeneration,
   failStaleGenerations,
   GenerationStartError,
   startGeneration,
 } from "./generation-lifecycle.ts";
-import { creditLedger, generations, plans, subscriptions, users } from "./schema/index.ts";
+import {
+  creditLedger,
+  documentPages,
+  documents,
+  generations,
+  plans,
+  subscriptions,
+  users,
+} from "./schema/index.ts";
 import { createTestDatabase, type TestDatabase } from "./testing.ts";
 
 try {
@@ -59,6 +68,18 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
     if (!row) throw new Error("génération introuvable");
     return row;
   };
+
+  /** Appel direct d'une fonction SQL au nom d'un élève, avec le même tri des refus que l'API. */
+  const startedBy = (userId: string, run: Parameters<typeof withUser>[2]) =>
+    withUser(apiDb, userId, run).catch((err: unknown) => {
+      // Même correspondance que `startGeneration` : le code SQLSTATE est sur l'une des causes.
+      for (let e: unknown = err, depth = 0; e && depth < 5; depth++) {
+        if ((e as { code?: string }).code === "SG004")
+          throw new GenerationStartError("invalid_input");
+        e = (e as { cause?: unknown }).cause;
+      }
+      throw err;
+    });
 
   const start = (userId: string, input = "Résous 3x + 5 = 20") =>
     startGeneration(apiDb, userId, { type: "solution", input });
@@ -281,6 +302,8 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
         type: "solution",
         input: "Résous 3x + 5 = 20",
         conversationId: null,
+        documentId: null,
+        locale: "fr",
         examMode: false,
       });
       expect(await claimGeneration(db, id)).toBeNull();
@@ -389,7 +412,119 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
         refusal(startGeneration(apiDb, user, request));
 
       expect(await bad({ type: "solution", input: "x", exam: true })).toBe("invalid_input");
-      expect(await bad({ type: "quiz", input: "x" })).toBe("invalid_input");
+      // Types non servis, ou combinaisons que l'API ne peut pas construire : refusées en base.
+      const raw = (type: string, input: string | null, document: string | null) =>
+        refusal(
+          startedBy(user, (tx) =>
+            tx.execute(
+              sql`select studia_start_generation(${type}::generation_type, ${input}, false, ${document}::uuid)`,
+            ),
+          ),
+        );
+      expect(await raw("notes", "x", null)).toBe("invalid_input");
+      expect(await raw("quiz", "x", null)).toBe("invalid_input");
+      expect(await raw("quiz", "x", randomUUID())).toBe("invalid_input");
+      expect(await raw("solution", "x", randomUUID())).toBe("invalid_input");
+    });
+
+    describe("à partir d'un document lu (STU-030)", () => {
+      /** Document de l'élève, lu par le worker, avec son texte. */
+      async function course(ownerId: string, values: Partial<typeof documents.$inferInsert> = {}) {
+        const id = randomUUID();
+        await db.insert(documents).values({
+          id,
+          ownerId,
+          kind: "image",
+          title: "Cours",
+          mime: "image/jpeg",
+          bytes: 1000,
+          storageKey: `documents/${ownerId}/${id}`,
+          status: "ready",
+          ...values,
+        });
+        await db.insert(documentPages).values([
+          { documentId: id, pageIndex: 1, textMd: "page deux" },
+          { documentId: id, pageIndex: 0, textMd: "page une" },
+        ]);
+        return id;
+      }
+      const quiz = (userId: string, documentId: string) =>
+        startGeneration(apiDb, userId, { type: "quiz", documentId });
+
+      it("démarre un quiz sur son cours et réserve un crédit", async () => {
+        const user = await newUser();
+        const documentId = await course(user);
+
+        const id = await quiz(user, documentId);
+
+        expect(await generation(id)).toMatchObject({
+          type: "quiz",
+          status: "queued",
+          documentId,
+          input: null,
+          examMode: false,
+        });
+        expect(await balance(user)).toBe(FREE_CREDITS - 1);
+        expect(await claimGeneration(db, id)).toMatchObject({ type: "quiz", documentId });
+
+        // La langue de l'interface devient celle du compte, et le worker la reçoit.
+        const english = await startGeneration(apiDb, user, {
+          type: "quiz",
+          documentId,
+          locale: "en",
+        });
+        expect(await claimGeneration(db, english)).toMatchObject({ locale: "en" });
+      });
+
+      it("refuse un document inconnu, pas encore lu, supprimé ou à quelqu'un d'autre", async () => {
+        const user = await newUser();
+        const other = await newUser();
+        const refused = [
+          randomUUID(),
+          await course(user, { status: "processing" }),
+          await course(user, { status: "failed" }),
+          await course(user, { deletedAt: new Date() }),
+          await course(other),
+        ];
+        for (const documentId of refused) {
+          expect(await refusal(quiz(user, documentId))).toBe("document_not_ready");
+        }
+        // Aucun crédit réservé pour une demande refusée.
+        expect(await ledger(user)).toEqual([]);
+      });
+
+      it("rend au worker le texte du cours dans l'ordre des pages, pour son propriétaire seul", async () => {
+        const user = await newUser();
+        const other = await newUser();
+        const documentId = await course(user);
+        expect(await documentPagesFor(db, documentId, user)).toEqual(["page une", "page deux"]);
+        expect(await documentPagesFor(db, documentId, other)).toBeNull();
+        expect(await documentPagesFor(db, randomUUID(), user)).toBeNull();
+
+        // Une page absente garde sa place : le rang dans le tableau reste le rang de la page.
+        await db.insert(documentPages).values({ documentId, pageIndex: 3, textMd: "page quatre" });
+        expect(await documentPagesFor(db, documentId, user)).toEqual([
+          "page une",
+          "page deux",
+          "",
+          "page quatre",
+        ]);
+
+        // Supprimé entre la demande et le traitement : plus de texte à donner au modèle.
+        await db
+          .update(documents)
+          .set({ deletedAt: new Date() })
+          .where(eq(documents.id, documentId));
+        expect(await documentPagesFor(db, documentId, user)).toBeNull();
+      });
+
+      it("garde le quiz si le cours est supprimé ensuite", async () => {
+        const user = await newUser();
+        const documentId = await course(user);
+        const id = await quiz(user, documentId);
+        await db.delete(documents).where(eq(documents.id, documentId));
+        expect(await generation(id)).toMatchObject({ type: "quiz", documentId: null });
+      });
     });
 
     it("un message suivant ne coûte rien et hérite du mode examen", async () => {

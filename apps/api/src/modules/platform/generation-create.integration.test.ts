@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createDb, creditLedger, eq, generations, sql, users } from "@studia/db";
+import { createDb, creditLedger, documents, eq, generations, sql, users } from "@studia/db";
 import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
 import { ApiError, CreateGenerationResponse } from "@studia/schemas";
 import { Hono } from "hono";
@@ -118,7 +118,9 @@ describe.skipIf(!baseUrl)("POST /v1/generations (STU-023)", () => {
     ["un énoncé vide", { type: "solution", input: "   " }],
     ["un énoncé trop long", { type: "solution", input: "x".repeat(4001) }],
     ["un énoncé avec un octet nul", { type: "solution", input: "a\u0000b" }],
-    ["un type pas encore proposé", { type: "quiz", input: "x" }],
+    ["un type pas encore proposé", { type: "notes", input: "x" }],
+    ["un quiz sans document", { type: "quiz", input: "x" }],
+    ["un quiz sur un identifiant mal formé", { type: "quiz", documentId: "pas-un-id" }],
     ["un champ manquant", { input: "x" }],
   ])("refuse %s sans rien créer", async (_name, body) => {
     const user = await newUser();
@@ -359,6 +361,58 @@ describe.skipIf(!baseUrl)("POST /v1/generations (STU-023)", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: "failed", error: "enqueue_failed" });
       expect(await balance(user)).toBe(29);
+    });
+  });
+  describe("quiz tiré d'un cours (STU-030)", () => {
+    async function course(ownerId: string, status: "ready" | "processing" = "ready") {
+      const id = randomUUID();
+      await owner.db.insert(documents).values({
+        id,
+        ownerId,
+        kind: "image",
+        title: "Cours",
+        mime: "image/jpeg",
+        bytes: 1000,
+        storageKey: `documents/${ownerId}/${id}`,
+        status,
+      });
+      return id;
+    }
+
+    it("crée le quiz sur un cours lu, réserve un crédit et met le job en file", async () => {
+      const user = await newUser();
+      const documentId = await course(user);
+      const res = await post(user, { type: "quiz", documentId });
+
+      expect(res.status).toBe(202);
+      const { generationId } = CreateGenerationResponse.parse(await res.json());
+      expect(enqueued).toEqual([generationId]);
+      const [row] = await owner.db
+        .select()
+        .from(generations)
+        .where(eq(generations.id, generationId));
+      expect(row).toMatchObject({ type: "quiz", documentId, input: null, status: "queued" });
+      const reserved = await owner.db
+        .select({ delta: creditLedger.delta, reason: creditLedger.reason })
+        .from(creditLedger)
+        .where(eq(creditLedger.generationId, generationId));
+      expect(reserved).toEqual([{ delta: -1, reason: "reservation" }]);
+    });
+
+    it("répond 404 pour un cours inconnu, pas encore lu ou à quelqu'un d'autre, sans crédit", async () => {
+      const user = await newUser();
+      const other = await newUser();
+      for (const documentId of [
+        randomUUID(),
+        await course(user, "processing"),
+        await course(other),
+      ]) {
+        const res = await post(user, { type: "quiz", documentId });
+        expect(res.status).toBe(404);
+        expect(await errorOf(res)).toBe("document_not_ready");
+      }
+      expect(enqueued).toEqual([]);
+      expect(await balance(user)).toBe(0);
     });
   });
 });

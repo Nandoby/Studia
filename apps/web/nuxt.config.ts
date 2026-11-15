@@ -25,6 +25,8 @@ export default defineNuxtConfig({
     "/en/documents": { headers: { "cache-control": "private, no-store" } },
     "/documents/**": { headers: { "cache-control": "private, no-store" } },
     "/en/documents/**": { headers: { "cache-control": "private, no-store" } },
+    "/quiz/**": { headers: { "cache-control": "private, no-store" } },
+    "/en/quiz/**": { headers: { "cache-control": "private, no-store" } },
     "/connexion": { headers: { "cache-control": "private, no-store" } },
     "/en/connexion": { headers: { "cache-control": "private, no-store" } },
   },

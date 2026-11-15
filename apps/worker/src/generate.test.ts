@@ -3,6 +3,7 @@ import { createMemoryEventBus } from "@studia/events";
 import {
   LlmError,
   MODELS,
+  QUIZ_PROMPT,
   SOLUTION_PROMPT,
   TUTOR_PROMPT,
   type LlmClient,
@@ -21,6 +22,7 @@ const answer = (finalAnswer: string) => JSON.stringify({ finalAnswer });
 function fakeStore(
   generation: Partial<ClaimedGeneration> | null = {},
   turns: ConversationTurn[] = [],
+  pages: string[] | null = null,
 ) {
   const calls: Array<["complete" | "fail", unknown]> = [];
   const store: GenerationStore = {
@@ -32,9 +34,12 @@ function fakeStore(
         input: "Résous 3x + 5 = 20",
         conversationId: null,
         examMode: false,
+        documentId: null,
+        locale: "fr",
         ...generation,
       },
     turns: async () => turns,
+    documentPages: async () => pages,
     complete: async (_id, result) => {
       calls.push(["complete", result]);
       return true;
@@ -240,7 +245,7 @@ describe("processGeneration", () => {
   });
 
   it("refuse un type de génération pas encore pris en charge ou sans énoncé", async () => {
-    for (const generation of [{ type: "quiz" as const }, { input: null }]) {
+    for (const generation of [{ type: "notes" as const }, { input: null }]) {
       const { llm, requests } = fakeLlm([answer("x")]);
 
       const { calls } = await run(llm, fakeStore(generation));
@@ -500,5 +505,159 @@ describe("processGeneration", () => {
       const { calls } = await run(fakeLlm(solution).llm);
       expect(calls[0]?.[1]).not.toHaveProperty("moderationFlags");
     });
+  });
+});
+
+describe("quiz tiré d'un cours (STU-030)", () => {
+  const DOC = "d0c00000-0000-4000-8000-000000000001";
+  const PAGES = [
+    "# Pythagore\n\nDans un triangle rectangle, le carré de l'hypoténuse est égal à la somme des carrés des deux autres côtés.",
+    "L'hypoténuse est le côté opposé à l'angle droit. La réciproque permet de prouver qu'un triangle est rectangle.",
+  ];
+  const question = (prompt: string, quote: string) => ({
+    kind: "true_false",
+    prompt,
+    answer: true,
+    explanation: "C'est dans ton cours.",
+    quote,
+  });
+  const QUIZ = JSON.stringify({
+    questions: [
+      question("Affirmation 1", "le carré de l'hypoténuse est égal à la somme"),
+      question("Affirmation 2", "L'hypoténuse est le côté opposé à l'angle droit."),
+      question("Affirmation 3", "La réciproque permet de prouver qu'un triangle est rectangle."),
+      question("Inventée", "Pythagore est né à Samos."),
+    ],
+  });
+  const quizStore = (pages: string[] | null = PAGES) =>
+    fakeStore({ type: "quiz", input: null, documentId: DOC }, [], pages);
+
+  it("génère le quiz à partir du texte du cours, passé comme donnée", async () => {
+    const { llm, requests, moderationRequests } = fakeLlm([QUIZ]);
+    const { events, calls } = await run(llm, quizStore());
+
+    expect(requests[0]).toMatchObject({
+      task: "quiz",
+      system: QUIZ_PROMPT.system,
+      document: PAGES.join("\n\n"),
+    });
+    // La langue de l'élève accompagne la demande : les explications lui sont destinées.
+    expect(JSON.stringify(requests[0]?.messages)).toContain("Langue de l'élève : français.");
+    // Le cours n'est jamais mêlé aux consignes ni au message de l'élève.
+    expect(JSON.stringify(requests[0]?.messages)).not.toContain("Pythagore");
+    // Le texte du cours est classé avant de servir (ADR-0012).
+    expect(JSON.stringify(moderationRequests[0]?.messages)).toContain("hypoténuse");
+
+    const [kind, saved] = calls[0] ?? [];
+    expect(kind).toBe("complete");
+    const { questions } = (saved as { output: { questions: Array<Record<string, unknown>> } })
+      .output;
+    // La question dont la citation n'est pas dans le cours est écartée.
+    expect(questions.map((q) => q.prompt)).toEqual([
+      "Affirmation 1",
+      "Affirmation 2",
+      "Affirmation 3",
+    ]);
+    expect(questions.map((q) => (q.source as { page: number }).page)).toEqual([0, 1, 1]);
+    expect(saved).toMatchObject(usage);
+    expect(events.map((e) => e.type)).toEqual(["status", "usage", "done"]);
+  });
+
+  it("échoue et rembourse si le cours a été supprimé avant le traitement", async () => {
+    // La suppression du cours vide `document_id` sur la génération.
+    const { llm, requests } = fakeLlm([QUIZ]);
+    const { calls } = await run(llm, fakeStore({ type: "quiz", input: null, documentId: null }));
+    expect(calls).toEqual([["fail", { error: "document_unavailable", refund: true }]]);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("classe aussi le quiz écrit par le modèle avant de le montrer", async () => {
+    // Premier verdict : le cours. Second : les questions, propositions et explications.
+    const { llm, moderationRequests } = fakeLlm([QUIZ], {
+      moderation: ['{"verdict":"ok"}', '{"verdict":"blocked","category":"violence"}'],
+    });
+    const { calls } = await run(llm, quizStore());
+    expect(JSON.stringify(moderationRequests[1]?.messages)).toContain("Affirmation 1");
+    expect(JSON.stringify(moderationRequests[1]?.messages)).toContain("dans ton cours");
+    expect(calls[0]).toEqual([
+      "fail",
+      expect.objectContaining({ error: "moderated", refund: true }),
+    ]);
+  });
+
+  it("ne montre pas un quiz que la modération n'a pas pu classer", async () => {
+    // Verdict du cours net, verdict du quiz illisible deux fois de suite.
+    const unreadable = fakeLlm([QUIZ], { moderation: ['{"verdict":"ok"}', "???", "???"] });
+    const after = await run(unreadable.llm, quizStore());
+    expect(after.calls[0]).toEqual([
+      "fail",
+      expect.objectContaining({ error: "moderation_failed", refund: true }),
+    ]);
+
+    // Même règle pour le cours lui-même : sans verdict, pas d'appel au modèle principal.
+    const before = fakeLlm([QUIZ], { moderation: new Error("panne") });
+    const result = await run(before.llm, quizStore());
+    expect(before.requests).toHaveLength(0);
+    expect(result.calls[0]).toEqual([
+      "fail",
+      expect.objectContaining({ error: "moderation_failed", refund: true }),
+    ]);
+  });
+
+  it("échoue et rembourse si le cours est vide ou n'est plus disponible", async () => {
+    for (const pages of [null, [], ["  ", ""]]) {
+      const { llm, requests, moderationRequests } = fakeLlm([QUIZ]);
+      const { calls, events } = await run(llm, quizStore(pages));
+      expect(calls).toEqual([["fail", { error: "document_unavailable", refund: true }]]);
+      expect(events.at(-1)).toEqual({ type: "error", code: "document_unavailable", message: "" });
+      expect(requests).toHaveLength(0);
+      expect(moderationRequests).toHaveLength(0);
+    }
+  });
+
+  it("refuse un cours trop long plutôt que de le couper", async () => {
+    const { llm, requests } = fakeLlm([QUIZ]);
+    const { calls } = await run(llm, quizStore(["x".repeat(60_001)]));
+    expect(calls).toEqual([["fail", { error: "document_too_long", refund: true }]]);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("n'appelle pas le modèle principal si le cours est refusé par la modération", async () => {
+    const { llm, requests } = fakeLlm([QUIZ], {
+      moderation: '{"verdict":"blocked","category":"sexual"}',
+    });
+    const { calls } = await run(llm, quizStore());
+    expect(requests).toHaveLength(0);
+    expect(calls[0]).toEqual([
+      "fail",
+      expect.objectContaining({
+        error: "moderated",
+        refund: true,
+        moderationFlags: ["blocked:sexual"],
+      }),
+    ]);
+  });
+
+  it("échoue et rembourse si trop peu de questions sont vérifiables", async () => {
+    const thin = JSON.stringify({
+      questions: [
+        question("Affirmation 1", "le carré de l'hypoténuse est égal à la somme"),
+        question("Inventée", "Pythagore est né à Samos."),
+      ],
+    });
+    for (const reply of [thin, '{"questions":[]}', "Voici ton quiz !"]) {
+      const { calls } = await run(fakeLlm([reply]).llm, quizStore());
+      expect(calls[0]).toEqual([
+        "fail",
+        expect.objectContaining({ error: "invalid_output", refund: true }),
+      ]);
+    }
+  });
+
+  it("échoue proprement si la réponse est coupée ou refusée", async () => {
+    const cut = await run(fakeLlm([QUIZ], { stopReason: "max_tokens" }).llm, quizStore());
+    expect(cut.calls[0]).toEqual(["fail", expect.objectContaining({ error: "truncated" })]);
+    const refused = await run(fakeLlm([""], { stopReason: "refusal" }).llm, quizStore());
+    expect(refused.calls[0]).toEqual(["fail", expect.objectContaining({ error: "refused" })]);
   });
 });

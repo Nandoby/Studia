@@ -39,3 +39,11 @@ export {
   TRANSCRIPTION_MAX_CHARS,
   type PageImage,
 } from "./transcribe.ts";
+export {
+  parseQuiz,
+  QUIZ_PROMPT,
+  QUIZ_SOURCE_MAX_CHARS,
+  quizUserMessage,
+  quizDocument,
+  quizText,
+} from "./quiz.ts";

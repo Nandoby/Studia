@@ -52,6 +52,8 @@ const STATUS: Record<GenerationStartError["code"], ContentfulStatusCode> = {
   insufficient_credits: 402,
   conversation_not_found: 404,
   conversation_full: 409,
+  // Inconnu, à quelqu'un d'autre ou pas encore lu : même réponse, on ne révèle pas l'existence.
+  document_not_ready: 404,
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
