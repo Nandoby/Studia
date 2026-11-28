@@ -2,7 +2,13 @@
 // Texte lu dans un document déposé (STU-018) : ce que l'application a compris de la photo, page
 // par page. Ce texte vient du modèle, d'après un fichier de l'élève : donnée non fiable, rendue
 // par UiMarkdown (HTML échappé, ni lien ni image, DOMPurify).
-import { CreateGenerationResponse, DocumentPages, DocumentSummary } from "@studia/schemas";
+import {
+  CreateGenerationResponse,
+  DocumentFigures,
+  DocumentPages,
+  DocumentSummary,
+  type DocumentFigure,
+} from "@studia/schemas";
 
 definePageMeta({
   middleware: [
@@ -38,6 +44,7 @@ async function load() {
         ? DocumentPages.parse(await $fetch(`/v1/documents/${doc.id}/pages`)).pages
         : [];
     state.value = "ready";
+    if (doc.kind === "image" && doc.reading === "ready") void loadFigures(doc.id);
   } catch (err) {
     const status = httpStatusOf(err);
     if (status === 401) return navigateTo(localePath("/connexion"));
@@ -55,6 +62,18 @@ const photoUrl = computed(() =>
     : null,
 );
 const photoBroken = ref(false);
+
+// --- Illustrations du cours (STU-101) : montrées sous le texte de leur page, hors décorations
+// (elles restent visibles sur la photo). Elles ne sont qu'un plus : une erreur les masque.
+const figures = ref<DocumentFigure[]>([]);
+async function loadFigures(id: string) {
+  try {
+    figures.value = DocumentFigures.parse(await $fetch(`/v1/documents/${id}/figures`)).figures;
+  } catch {
+    figures.value = [];
+  }
+}
+const figuresOf = (page: number) => figures.value.filter((f) => f.page === page && !f.decorative);
 
 /** Lecture pas finie, ou en échec : la même phrase que dans la liste. */
 const readingText = computed(() => {
@@ -189,6 +208,19 @@ async function start(type: Start) {
             {{ t("documents.text.page", { n: page.index + 1 }) }}
           </p>
           <UiMarkdown :source="demoteHeadings(page.text)" class="page-text text-lg text-ink" />
+          <section
+            v-if="figuresOf(page.index).length"
+            :aria-label="t('documents.figures.heading')"
+            class="flex flex-wrap items-end gap-3 border-t border-border pt-4"
+          >
+            <StudyCourseFigure
+              v-for="figure in figuresOf(page.index)"
+              :key="figure.index"
+              :document-id="summary.id"
+              :figure="figure"
+              size="small"
+            />
+          </section>
         </article>
       </template>
     </div>

@@ -318,6 +318,11 @@ export const NotePoint = z.object({
   term: z.string().trim().min(1).max(120).nullable().default(null),
   text: z.string().trim().min(1).max(600),
   source: QuizSource,
+  /**
+   * Rang d'une illustration du cours (STU-101, `DocumentFigure.index`) qui montre ce que dit le
+   * point : sur la même page que le passage, jamais une décoration. Vérifié par le worker.
+   */
+  figure: z.number().int().min(1).nullable().default(null),
 });
 export type NotePoint = z.infer<typeof NotePoint>;
 

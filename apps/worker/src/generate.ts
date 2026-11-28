@@ -30,6 +30,7 @@ import {
   tutorMessages,
   type LlmClient,
   type LlmResult,
+  type NotesFigure,
   type SolutionItem,
   type TutorExchange,
 } from "@studia/prompts";
@@ -44,6 +45,8 @@ export interface GenerationStore {
   turns(conversationId: string): Promise<ConversationTurn[]>;
   /** Texte lu d'un document de cet élève, page par page ; null s'il n'est plus disponible. */
   documentPages(documentId: string, userId: string): Promise<string[] | null>;
+  /** Illustrations de ce document, hors décorations (STU-101) ; vide s'il n'en a pas. */
+  documentFigures(documentId: string, userId: string): Promise<NotesFigure[]>;
 }
 
 export interface GenerateDeps {
@@ -279,12 +282,29 @@ const runQuiz: Runner = async ({ deps, llm, generation, pages }) => {
  * ce qui sera montré est classé à son tour.
  */
 const runNotes: Runner = async ({ deps, llm, generation, pages }) => {
+  // Les illustrations ne sont qu'un plus : sans elles, la fiche se fait quand même.
+  const figures = generation.documentId
+    ? await deps.store
+        .documentFigures(generation.documentId, generation.userId)
+        .catch((err: unknown): NotesFigure[] => {
+          // Une trace de la panne, sans rien du contenu (jamais une description).
+          console.warn(
+            JSON.stringify({
+              level: "warn",
+              job: "generate",
+              event: "figures_unavailable",
+              name: (err as Error)?.name ?? "?",
+            }),
+          );
+          return [];
+        })
+    : [];
   const result = await withTimeout(deps.timeoutMs ?? 120_000, (abort) =>
     llm.complete({
       task: "notes",
       system: NOTES_PROMPT.system,
       document: quizDocument(pages),
-      messages: [{ role: "user", content: notesUserMessage(generation.locale) }],
+      messages: [{ role: "user", content: notesUserMessage(generation.locale, figures) }],
       maxTokens: NOTES_MAX_TOKENS,
       signal: abort.signal,
     }),
@@ -292,7 +312,7 @@ const runNotes: Runner = async ({ deps, llm, generation, pages }) => {
   const usage = usageOf(result);
   if (result.stopReason === "refusal") throw new Failure("refused", usage);
   if (result.stopReason === "max_tokens") throw new Failure("truncated", usage);
-  const notes = parseNotes(result.text, pages);
+  const notes = parseNotes(result.text, pages, figures);
   if (!notes) throw new Failure("invalid_output", usage);
 
   const check = await moderate(deps, llm, notesText(notes));

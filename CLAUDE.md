@@ -100,6 +100,9 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
 - Illustrations du cours (ADR-0015) : repérées par le modèle rapide pendant la lecture
   (`FIGURES_PROMPT`), découpées dans la photo nettoyée, rangées à `figureKey` (jamais en base),
   écrites sous le verrou de `completeDocumentIngest`. `GET /v1/documents/:id/figures[/:n]`.
+  Affichées par `StudyCourseFigure` (jamais via `UiMarkdown`). Une fiche cite une illustration
+  par son rang (`NotePoint.figure`), vérifié par `parseNotes` ; la description (non fiable)
+  n'entre dans une consigne que dans le bloc délimité `<figures>`.
 - Fiche de révision (ADR-0014) : `{ type: "notes", documentId }`, même chemin que le quiz
   (`parseNotes`). Leçon → fiche de cours, chaque point appuyé sur un passage retrouvé mot pour
   mot ; exercices → fiche méthode, jamais les devoirs (`reusesDocument`). `GET /v1/notes/:id`.

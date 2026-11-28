@@ -426,6 +426,10 @@
     "photo": {
       "alt": "Photo de ton cours « {title} »",
       "caption": "La photo de ton cours, telle que tu l’as déposée. Ouvre-la pour l’agrandir."
+    },
+    "figures": {
+      "heading": "Illustrations de la page",
+      "open": "Agrandir l’illustration : {label}"
     }
   },
   "quiz": {

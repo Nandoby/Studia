@@ -8,6 +8,7 @@ import {
   completeGeneration,
   continueGeneration,
   conversationTurns,
+  documentFiguresFor,
   documentPagesFor,
   failGeneration,
   failStaleGenerations,
@@ -16,6 +17,7 @@ import {
 } from "./generation-lifecycle.ts";
 import {
   creditLedger,
+  documentFigures,
   documentPages,
   documents,
   generations,
@@ -518,6 +520,33 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
           .set({ deletedAt: new Date() })
           .where(eq(documents.id, documentId));
         expect(await documentPagesFor(db, documentId, user)).toBeNull();
+      });
+
+      it("donne les illustrations utiles du cours, sans les décorations (STU-101)", async () => {
+        const user = await newUser();
+        const other = await newUser();
+        const documentId = await course(user);
+        const figure = (figureIndex: number, pageIndex: number, decorative = false) => ({
+          documentId,
+          figureIndex,
+          pageIndex,
+          label: `figure ${figureIndex}`,
+          decorative,
+          width: 100,
+          height: 80,
+        });
+        await db.insert(documentFigures).values([figure(3, 1), figure(1, 0), figure(2, 0, true)]);
+        expect(await documentFiguresFor(db, documentId, user)).toEqual([
+          { index: 1, page: 0, label: "figure 1" },
+          { index: 3, page: 1, label: "figure 3" },
+        ]);
+        expect(await documentFiguresFor(db, documentId, other)).toEqual([]);
+
+        await db
+          .update(documents)
+          .set({ deletedAt: new Date() })
+          .where(eq(documents.id, documentId));
+        expect(await documentFiguresFor(db, documentId, user)).toEqual([]);
       });
 
       it("démarre une fiche de révision sur son cours, aux mêmes conditions (STU-027)", async () => {

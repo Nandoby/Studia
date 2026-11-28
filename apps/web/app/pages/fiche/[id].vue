@@ -3,7 +3,7 @@
 // d'après un document de l'élève : données non fiables, rendues par UiMarkdown (HTML échappé, ni
 // lien ni image, DOMPurify). Leçon : chaque point montre, à la demande, le passage du cours qui
 // l'appuie. Exercices : la méthode, puis un exemple résolu à essayer avant de voir la correction.
-import { NotesDetail, type NotePoint } from "@studia/schemas";
+import { DocumentFigures, NotesDetail, type DocumentFigure, type NotePoint } from "@studia/schemas";
 
 definePageMeta({
   middleware: [
@@ -52,6 +52,7 @@ async function load() {
     misses = 0;
     detail.value = fetched;
     if (fetched.status === "succeeded" && fetched.notes) {
+      void loadFigures(fetched);
       state.value = "ready";
       await nextTick();
       document.getElementById("fiche")?.focus();
@@ -100,6 +101,28 @@ const severalPages = computed(() => {
   if (!l) return false;
   return [...l.sections.flatMap((s) => s.points), ...l.essentials].some((p) => p.source.page > 0);
 });
+// --- Illustrations du cours citées par la fiche (STU-101) : vérifiées par le worker (même page
+// que le passage, jamais une décoration). Cours supprimé depuis, ou erreur : la fiche reste, sans.
+const figures = ref<ReadonlyMap<number, DocumentFigure>>(new Map());
+async function loadFigures(fetched: NotesDetail) {
+  const doc = fetched.document;
+  const cited =
+    fetched.notes?.kind === "lesson" &&
+    fetched.notes.sections.some((s) => s.points.some((p) => p.figure !== null));
+  if (!doc || !cited) return;
+  try {
+    const list = DocumentFigures.parse(await $fetch(`/v1/documents/${doc.id}/figures`)).figures;
+    if (!left) figures.value = new Map(list.map((f) => [f.index, f]));
+  } catch {
+    // Sans les illustrations : la fiche se lit quand même.
+  }
+}
+/** L'illustration d'un point, s'il en cite une et qu'elle est encore là (0 ou 1 élément). */
+const figuresOf = (p: NotePoint): DocumentFigure[] => {
+  const figure = p.figure === null ? undefined : figures.value.get(p.figure);
+  return figure ? [figure] : [];
+};
+
 const sourceLabel = (p: NotePoint) =>
   severalPages.value ? t("notes.sourcePage", { n: p.source.page + 1 }) : t("notes.source");
 
@@ -237,6 +260,14 @@ const backLink = computed(() =>
                   </span>
                 </div>
                 <UiMarkdown :source="point.text" class="text-lg text-ink" />
+                <template v-if="detail?.document">
+                  <StudyCourseFigure
+                    v-for="figure in figuresOf(point)"
+                    :key="figure.index"
+                    :document-id="detail.document.id"
+                    :figure="figure"
+                  />
+                </template>
                 <details>
                   <summary class="cursor-pointer text-sm font-medium text-link underline">
                     {{ sourceLabel(point) }}

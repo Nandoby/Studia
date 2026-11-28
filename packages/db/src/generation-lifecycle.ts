@@ -1,7 +1,14 @@
 import type { GenerationType } from "@studia/schemas";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { withUser, type Db } from "./client.ts";
-import { creditLedger, documentPages, documents, generations, users } from "./schema/index.ts";
+import {
+  creditLedger,
+  documentFigures,
+  documentPages,
+  documents,
+  generations,
+  users,
+} from "./schema/index.ts";
 
 /**
  * Cycle de vie d'une génération (STU-023, ADR-0008).
@@ -317,4 +324,40 @@ export async function documentPagesFor(
     texts.push(page.textMd ?? "");
   }
   return texts;
+}
+
+/** Une illustration du cours qu'une fiche peut citer (STU-101) : jamais une décoration. */
+export interface CourseFigure {
+  index: number;
+  page: number;
+  /** Courte description écrite par le modèle d'après la photo : donnée non fiable. */
+  label: string;
+}
+
+/**
+ * Illustrations d'un document de cet élève, hors décorations, dans l'ordre (rôle propriétaire,
+ * worker). Vide si le document n'est plus à lui ou a été supprimé.
+ */
+export async function documentFiguresFor(
+  db: Db,
+  documentId: string,
+  userId: string,
+): Promise<CourseFigure[]> {
+  return db
+    .select({
+      index: documentFigures.figureIndex,
+      page: documentFigures.pageIndex,
+      label: documentFigures.label,
+    })
+    .from(documentFigures)
+    .innerJoin(documents, eq(documents.id, documentFigures.documentId))
+    .where(
+      and(
+        eq(documentFigures.documentId, documentId),
+        eq(documents.ownerId, userId),
+        isNull(documents.deletedAt),
+        eq(documentFigures.decorative, false),
+      ),
+    )
+    .orderBy(documentFigures.figureIndex);
 }
