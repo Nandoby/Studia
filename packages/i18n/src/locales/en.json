@@ -426,7 +426,6 @@
   },
   "quiz": {
     "start": "Practise on this lesson",
-    "startHint": "A few questions drawn from your lesson. A quiz uses one credit.",
     "startErrors": {
       "insufficient_credits": "You’ve used all your credits for this month. They come back at the start of next month.",
       "too_many_active": "A quiz or an explanation is already running. Wait for it to finish, then try again.",
@@ -477,5 +476,52 @@
     "slow": "This is taking longer than expected. Your quiz may still be on its way: try again in a moment.",
     "objective": "You’re practising: {objective}",
     "model": "Like in your exercise"
+  },
+  "notes": {
+    "start": "Make my revision sheet",
+    "startHint": "A sheet or a quiz uses one credit.",
+    "startErrors": {
+      "insufficient_credits": "You’ve used all your credits for this month. They come back at the start of next month.",
+      "too_many_active": "A sheet, a quiz or an explanation is already running. Wait for it to finish, then try again.",
+      "rate_limited": "You’re going a bit fast. Wait a minute, then try again.",
+      "document_not_ready": "This lesson is no longer available. Go back to your documents.",
+      "generic": "The sheet couldn’t start. Try again in a moment."
+    },
+    "preparing": "Preparing your sheet…",
+    "preparingHint": "Studia is rereading your lesson and picking out what matters. It takes less than a minute.",
+    "title": "Revision sheet",
+    "titleFor": "Revision sheet: {title}",
+    "backToCourse": "Back to the lesson",
+    "backToDocuments": "Back to your documents",
+    "notFound": "This sheet doesn’t exist or has been deleted.",
+    "loadError": "This sheet can’t be shown right now. Try again in a moment.",
+    "retry": "Try again",
+    "slow": "It’s taking longer than expected. Your sheet may still be on its way: try again in a moment.",
+    "failed": {
+      "moderated": "Studia can’t prepare a sheet on this document. Upload a lesson or an exercise.",
+      "document_unavailable": "This lesson was deleted, so the sheet couldn’t be prepared. Your credit has been returned.",
+      "document_too_long": "This lesson is too long for a single sheet. Your credit has been returned.",
+      "invalid_output": "Studia didn’t find enough material in this lesson to write a sheet. Your credit has been returned.",
+      "generic": "The sheet couldn’t be prepared. Your credit has been returned, you can try again."
+    },
+    "kindLesson": "Lesson sheet",
+    "kindPractice": "Method sheet",
+    "objective": "You’re revising: {objective}",
+    "essentials": "The key points",
+    "point": {
+      "definition": "Definition",
+      "rule": "Rule",
+      "fact": "Remember",
+      "example": "Example"
+    },
+    "source": "See it in your lesson",
+    "sourcePage": "See it in your lesson, page {n}",
+    "method": "The method",
+    "example": "Worked example",
+    "tryFirst": "Try it on your own first, then check the solution.",
+    "showSolution": "Show the solution",
+    "solution": "Solution",
+    "answer": "Answer:",
+    "pitfalls": "Mistakes to avoid"
   }
 }
