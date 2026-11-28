@@ -24,9 +24,16 @@ export type Task =
   | "quiz"
   | "summary"
   /** Lecture d'une photo de cours ou d'un PDF scanné (STU-018). */
-  | "transcribe";
+  | "transcribe"
+  /** Repérage des illustrations d'une photo de cours (STU-101) : le modèle rapide y est meilleur. */
+  | "locate_figures";
 
-const FAST_TASKS: ReadonlySet<Task> = new Set(["classify", "moderate", "extract_cards"]);
+const FAST_TASKS: ReadonlySet<Task> = new Set([
+  "classify",
+  "moderate",
+  "extract_cards",
+  "locate_figures",
+]);
 
 export interface RouteInput {
   task: Task;

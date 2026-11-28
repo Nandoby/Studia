@@ -6,11 +6,13 @@ import {
   documents,
   eq,
   failDocumentIngest,
+  figureKey,
   users,
 } from "@studia/db";
 import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
 import {
   CreateDocumentResponse,
+  DocumentFigures,
   DocumentList,
   DocumentPages,
   DocumentSummary,
@@ -367,6 +369,71 @@ describe.skipIf(!baseUrl)("dépôt de fichiers (STU-016)", () => {
     // Limite de débit par compte.
     limited = "file";
     expect((await call(user, "GET", `/${id}/file`)).status).toBe(429);
+  });
+
+  /** Lecture finie par le worker, avec ses illustrations écrites dans le stockage (STU-101). */
+  async function readWithFigures(userId: string, id: string, count: number) {
+    const attempt = (await claimDocumentIngest(owner.db, id))?.attempt as string;
+    const figures = Array.from({ length: count }, (_, i) => ({
+      figureIndex: i + 1,
+      pageIndex: 0,
+      label: `Figure ${i + 1}`,
+      decorative: i === 0,
+      width: 300,
+      height: 200,
+    }));
+    await completeDocumentIngest(
+      owner.db,
+      id,
+      { attempt, pages: ["# Cours"], model: "m", costMicroEur: 1, figures },
+      async () => {
+        for (const f of figures) store.put(figureKey(userId, id, f.figureIndex), JPEG);
+      },
+    );
+  }
+
+  it("liste et rend les illustrations du cours à leur seul propriétaire (STU-101)", async () => {
+    const user = await newUser();
+    const other = await newUser();
+    const { id } = await deposit(user, JPEG, photo);
+    expect((await call(user, "GET", `/${id}/figures`)).status).toBe(409);
+    await readWithFigures(user, id, 2);
+
+    const list = await call(user, "GET", `/${id}/figures`);
+    expect(list.status).toBe(200);
+    expect(DocumentFigures.parse(await list.json()).figures).toEqual([
+      { index: 1, page: 0, label: "Figure 1", decorative: true, width: 300, height: 200 },
+      { index: 2, page: 0, label: "Figure 2", decorative: false, width: 300, height: 200 },
+    ]);
+    const image = await call(user, "GET", `/${id}/figures/2`);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/jpeg");
+    expect(image.headers.get("x-content-type-options")).toBe("nosniff");
+
+    // Rang inconnu, mal formé, élève d'à côté, sans session : rien.
+    for (const path of [
+      `/${id}/figures/3`,
+      `/${id}/figures/0`,
+      `/${id}/figures/x`,
+      `/${id}/figures/1.5`,
+    ]) {
+      expect((await call(user, "GET", path)).status).toBe(404);
+    }
+    expect((await call(other, "GET", `/${id}/figures`)).status).toBe(404);
+    expect((await call(other, "GET", `/${id}/figures/1`)).status).toBe(404);
+    expect((await call(null, "GET", `/${id}/figures/1`)).status).toBe(401);
+    limited = "figure";
+    expect((await call(user, "GET", `/${id}/figures/1`)).status).toBe(429);
+  });
+
+  it("efface les illustrations avec le document, y compris un rang pas encore en base", async () => {
+    const user = await newUser();
+    const { id } = await deposit(user, JPEG, photo);
+    await readWithFigures(user, id, 2);
+    // Écrite par un worker pendant la suppression, pas encore enregistrée.
+    store.put(figureKey(user, id, 5), JPEG);
+    expect((await call(user, "DELETE", `/${id}`)).status).toBe(204);
+    expect(store.keys().filter((key) => key.includes(id))).toEqual([]);
   });
 
   it("ne rend jamais comme image un fichier stocké qui n'en est pas une", async () => {

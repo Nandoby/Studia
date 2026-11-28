@@ -1,11 +1,15 @@
 import {
+  and,
   confirmUpload,
   desc,
+  documentFigures,
   documentKey,
   documentPages,
+  figureKey,
   documents,
   eq,
   incomingKey,
+  MAX_FIGURES,
   sql,
   withUser,
   type Db,
@@ -15,6 +19,7 @@ import {
   CreateDocumentResponse,
   DOCUMENT_TITLE_MAX,
   DocumentList,
+  DocumentFigures,
   DocumentPages,
   DocumentReadingError,
   DocumentSummary,
@@ -54,7 +59,12 @@ const RATE_RULES = {
   complete: [{ windowMs: 60_000, max: 60 }],
   // Photo du cours (STU-098) : chaque lecture passe en mémoire par l'API (20 Mo au plus).
   file: [{ windowMs: 60_000, max: 30 }],
+  // Illustrations (STU-101) : petites, mais une fiche peut en montrer une douzaine.
+  figure: [{ windowMs: 60_000, max: 120 }],
 } as const;
+
+/** Une illustration découpée fait au plus 1200 px de côté en JPEG : bien moins que ça. */
+const FIGURE_MAX_BYTES = 4 * 1024 * 1024;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -156,11 +166,24 @@ export function documentRoutes(deps: DocumentDeps) {
    * fois : le worker n'écrit sa copie nettoyée que la ligne verrouillée (STU-094), donc une
    * copie écrite pendant la suppression l'a été avant que la ligne disparaisse.
    */
-  async function discard(userId: string, id: string) {
+  async function discard(userId: string, id: string, kind?: string) {
+    // Seule une photo a des illustrations (STU-101) : inutile d'effacer leurs rangs pour un PDF.
+    const figures = kind === undefined || kind === "image";
     await store().delete(incomingKey(userId, id));
-    await store().delete(documentKey(userId, id));
+    await deleteFiles(userId, id, figures);
     await withUser(deps.apiDb, userId, (tx) => tx.delete(documents).where(eq(documents.id, id)));
+    await deleteFiles(userId, id, figures);
+  }
+  /**
+   * Le fichier du document et ses illustrations (STU-101). Leurs rangs ne sont pas relus : une
+   * illustration écrite pendant la suppression n'est pas encore en base. Tous les rangs possibles
+   * sont effacés ; un objet absent ne fait pas d'erreur.
+   */
+  async function deleteFiles(userId: string, id: string, figures: boolean) {
     await store().delete(documentKey(userId, id));
+    if (!figures) return;
+    const ranks = Array.from({ length: MAX_FIGURES }, (_, i) => i + 1);
+    await Promise.all(ranks.map((n) => store().delete(figureKey(userId, id, n))));
   }
 
   // POST /v1/documents — annonce d'un fichier ; répond avec l'URL d'envoi.
@@ -356,6 +379,66 @@ export function documentRoutes(deps: DocumentDeps) {
     });
   });
 
+  // GET /v1/documents/:id/figures — les illustrations repérées sur la photo (STU-101), RLS.
+  routes.get("/:id/figures", async (c) => {
+    const id = c.req.param("id");
+    const userId = c.get("userId");
+    const row = UUID.test(id) ? await find(userId, id.toLowerCase()) : undefined;
+    if (!row) return c.json({ error: "not_found" }, 404);
+    if (row.status !== "ready") return c.json({ error: "not_ready" }, 409);
+    const figures = await withUser(deps.apiDb, userId, (tx) =>
+      tx
+        .select({
+          index: documentFigures.figureIndex,
+          page: documentFigures.pageIndex,
+          label: documentFigures.label,
+          decorative: documentFigures.decorative,
+          width: documentFigures.width,
+          height: documentFigures.height,
+        })
+        .from(documentFigures)
+        .where(eq(documentFigures.documentId, row.id))
+        .orderBy(documentFigures.figureIndex)
+        .limit(MAX_FIGURES),
+    );
+    c.header("cache-control", "no-store");
+    return c.json(DocumentFigures.parse({ figures }));
+  });
+
+  // GET /v1/documents/:id/figures/:n — une illustration découpée par le worker (STU-101), pour le
+  // seul propriétaire. Même protections que la photo du cours.
+  routes.get("/:id/figures/:n", async (c) => {
+    if (await tooFast(c, "figure")) return c.json({ error: "rate_limited" }, 429);
+    const id = c.req.param("id");
+    const n = Number(c.req.param("n"));
+    if (!UUID.test(id) || !Number.isInteger(n) || n < 1 || n > MAX_FIGURES) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const userId = c.get("userId");
+    const row = await find(userId, id.toLowerCase());
+    if (!row || row.status !== "ready") return c.json({ error: "not_found" }, 404);
+    // Seule une illustration enregistrée est servie : la ligne fait foi, pas l'objet.
+    const [figure] = await withUser(deps.apiDb, userId, (tx) =>
+      tx
+        .select({ index: documentFigures.figureIndex })
+        .from(documentFigures)
+        .where(and(eq(documentFigures.documentId, row.id), eq(documentFigures.figureIndex, n))),
+    );
+    if (!figure) return c.json({ error: "not_found" }, 404);
+    // Clé tirée du propriétaire de la session : la RLS a déjà vérifié que le document est à lui.
+    const bytes = await store().read(figureKey(userId, row.id, n), FIGURE_MAX_BYTES);
+    const mime = sniffMime(bytes.subarray(0, SNIFF_BYTES));
+    if (mime !== "image/jpeg") return c.json({ error: "not_found" }, 404);
+    return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": mime,
+      "content-length": String(bytes.byteLength),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "content-disposition": "inline",
+    });
+  });
+
   // DELETE /v1/documents/:id — le fichier d'abord, puis la ligne : si le stockage est en panne,
   // la ligne reste et l'élève peut recommencer. Jamais de fichier sans ligne pour le retrouver.
   routes.delete("/:id", async (c) => {
@@ -364,7 +447,7 @@ export function documentRoutes(deps: DocumentDeps) {
     // La RLS autorise : seul le propriétaire trouve la ligne. Identifiant tel qu'en base.
     const row = await find(userId, c.req.param("id").toLowerCase());
     if (!row) return c.json({ error: "not_found" }, 404);
-    await discard(userId, row.id);
+    await discard(userId, row.id, row.kind);
     return c.body(null, 204);
   });
 

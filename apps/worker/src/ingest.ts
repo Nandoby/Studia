@@ -1,11 +1,22 @@
-import type { ClaimedDocument, DocumentIngestFailure } from "@studia/db";
+import {
+  figureKey,
+  MAX_FIGURES,
+  type ClaimedDocument,
+  type DocumentIngestFailure,
+  type FigureRecord,
+} from "@studia/db";
 import {
   costMicroEur,
+  FIGURES_PROMPT,
+  figuresMessages,
   LlmError,
+  parseFigures,
   parseTranscription,
   TRANSCRIBE_PROMPT,
   transcribeMessages,
   type LlmClient,
+  type LlmResult,
+  type LocatedFigure,
   type PageImage,
 } from "@studia/prompts";
 import { UPLOAD_TYPES } from "@studia/schemas";
@@ -15,9 +26,20 @@ import { ImageError, type PreparedImage } from "./image.ts";
 /** Accès à la base, injecté : les fonctions de `@studia/db` en production, un faux en test. */
 export interface IngestStore {
   claim(id: string): Promise<ClaimedDocument | null>;
+  /**
+   * Texte lu et illustrations (STU-101) : `writeFigures` écrit leurs objets pendant que la ligne
+   * est verrouillée ; s'il échoue, rien n'est enregistré et l'erreur remonte.
+   */
   complete(
     id: string,
-    result: { attempt: string; pages: string[]; model: string; costMicroEur: number },
+    result: {
+      attempt: string;
+      pages: string[];
+      model: string;
+      costMicroEur: number;
+      figures?: FigureRecord[];
+    },
+    writeFigures?: () => Promise<void>,
   ): Promise<boolean>;
   fail(
     id: string,
@@ -46,6 +68,11 @@ export interface IngestDeps {
   /** Null sans clé : la lecture échoue proprement, le document reste listé. */
   llm: LlmClient | null;
   prepareImage(source: Uint8Array): Promise<PreparedImage>;
+  /** Découpe une illustration repérée dans la photo nettoyée (STU-101). */
+  cropFigure(
+    source: Uint8Array,
+    box: LocatedFigure["box"],
+  ): Promise<{ data: Uint8Array; width: number; height: number }>;
   /** Durée maximale de l'appel au modèle ; au-delà il est annulé. */
   timeoutMs?: number;
 }
@@ -56,6 +83,10 @@ export type IngestOutcome = "ready" | "failed" | "skipped";
 export class IngestRetry extends Error {
   override readonly name = "IngestRetry";
 }
+
+/** Le repérage des illustrations tient en quelques lignes de JSON. */
+const FIGURES_MAX_TOKENS = 3000;
+const FIGURES_TIMEOUT_MS = 30_000;
 
 /** Une page manuscrite dense tient largement dans cette limite, réflexion comprise. */
 const MAX_TOKENS = 12_000;
@@ -152,9 +183,21 @@ export async function processIngest(
   }
   const image: PageImage = prepared.model;
 
+  // Illustrations (STU-101), en parallèle de la lecture : un échec ici n'empêche jamais la lecture.
+  const llm = deps.llm;
+  const locating = llm
+    .complete({
+      task: "locate_figures",
+      system: FIGURES_PROMPT.system,
+      messages: figuresMessages(image),
+      maxTokens: FIGURES_MAX_TOKENS,
+      signal: AbortSignal.timeout(Math.min(deps.timeoutMs ?? TIMEOUT_MS, FIGURES_TIMEOUT_MS)),
+    })
+    .catch(() => null);
+
   let result;
   try {
-    result = await deps.llm.complete({
+    result = await llm.complete({
       task: "transcribe",
       system: TRANSCRIBE_PROMPT.system,
       messages: transcribeMessages(image),
@@ -177,16 +220,81 @@ export async function processIngest(
   const page = parseTranscription(result.text);
   if (!page) return fail("unreadable", spent);
 
-  const saved = await deps.store.complete(documentId, {
-    attempt: document.attempt,
-    pages: [page],
-    ...spent,
-  });
+  const located = await locating;
+  if (located) spent.costMicroEur += costMicroEur(located.tier, located.usage);
+  const figures = await cropFigures(deps, kept.data, located);
+  const base = { attempt: document.attempt, pages: [page], ...spent };
+  const key = (n: number) => figureKey(document.ownerId, documentId, n);
+  /** Rangs au-delà de ceux écrits : restes d'une lecture précédente, effacés aussi. */
+  const clearFrom = (first: number) =>
+    inBatches(
+      Array.from({ length: Math.max(0, MAX_FIGURES - first + 1) }, (_, i) => first + i),
+      (n) => files.delete(key(n)),
+    );
+  const write = async () => {
+    await inBatches(figures, (f) =>
+      files.write(key(f.record.figureIndex), f.data, { mime: "image/jpeg" }),
+    );
+    await clearFrom(figures.length + 1);
+  };
+  let saved: boolean;
+  try {
+    saved = await deps.store.complete(
+      documentId,
+      { ...base, figures: figures.map((f) => f.record) },
+      write,
+    );
+  } catch {
+    // Stockage en panne pendant l'écriture des illustrations : le texte lu reste enregistré,
+    // sans elles, et les objets déjà écrits sont effacés (aucune ligne ne les référence).
+    log({ documentId, warning: "figures_not_saved" });
+    await clearFrom(1).catch(() => log({ documentId, warning: "figures_not_cleared" }));
+    saved = await deps.store.complete(documentId, base);
+  }
   log({
     documentId,
     outcome: saved ? "ready" : "skipped",
     prompt: TRANSCRIBE_PROMPT.version,
+    figures: figures.length,
     ...spent,
   });
   return saved ? "ready" : "skipped";
+}
+
+/** Appels au stockage par lots de 5 : la ligne du document reste verrouillée pendant ce temps. */
+async function inBatches<T>(items: readonly T[], run: (item: T) => Promise<unknown>) {
+  for (let i = 0; i < items.length; i += 5) await Promise.all(items.slice(i, i + 5).map(run));
+}
+
+/**
+ * Illustrations repérées, découpées une à une dans la photo nettoyée. Une réponse illisible, une
+ * zone impossible à découper : ignorées, la lecture continue sans elles.
+ */
+async function cropFigures(
+  deps: IngestDeps,
+  source: Uint8Array,
+  located: LlmResult | null,
+): Promise<{ record: FigureRecord; data: Uint8Array }[]> {
+  if (!located || located.stopReason !== "end") return [];
+  const zones = parseFigures(located.text) ?? [];
+  const figures: { record: FigureRecord; data: Uint8Array }[] = [];
+  for (const zone of zones) {
+    try {
+      const crop = await deps.cropFigure(source, zone.box);
+      figures.push({
+        data: crop.data,
+        record: {
+          figureIndex: figures.length + 1,
+          pageIndex: 0,
+          label: zone.label,
+          decorative: zone.decorative,
+          width: crop.width,
+          height: crop.height,
+        },
+      });
+    } catch {
+      // Zone impossible à découper : les autres restent.
+    }
+  }
+  return figures;
 }

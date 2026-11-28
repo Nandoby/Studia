@@ -25,7 +25,7 @@ import { createS3Store } from "@studia/storage";
 import { Queue, Worker } from "bullmq";
 import { loadConfig } from "./config.ts";
 import { processGeneration, type GenerateDeps } from "./generate.ts";
-import { prepareImage } from "./image.ts";
+import { cropFigure, prepareImage } from "./image.ts";
 import { processIngest, type IngestDeps } from "./ingest.ts";
 import { sweepDocumentIngests, sweepStaleGenerations } from "./sweep.ts";
 
@@ -59,13 +59,15 @@ const llm = deps.llm;
 const ingestDeps: IngestDeps = {
   store: {
     claim: (id) => claimDocumentIngest(pool.db, id),
-    complete: (id, result) => completeDocumentIngest(pool.db, id, result),
+    complete: (id, result, writeFigures) =>
+      completeDocumentIngest(pool.db, id, result, writeFigures),
     fail: (id, failure) => failDocumentIngest(pool.db, id, failure),
     replaceFile: (id, file, write) => replaceDocumentFile(pool.db, id, file, write),
   },
   files: config.storage ? createS3Store(config.storage) : null,
   llm,
   prepareImage,
+  cropFigure,
 };
 const ingestWorker = new Worker<IngestJob>(
   INGEST_QUEUE,

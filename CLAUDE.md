@@ -97,6 +97,9 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
   le worker relit le cours (`documentPagesFor`), le fait classer, puis valide le quiz en entier
   (`parseQuiz`) : une question dont la citation n'est pas mot pour mot dans le cours est
   écartée. Lecture par `GET /v1/quizzes/:id`, correction à l'écran, score non enregistré.
+- Illustrations du cours (ADR-0015) : repérées par le modèle rapide pendant la lecture
+  (`FIGURES_PROMPT`), découpées dans la photo nettoyée, rangées à `figureKey` (jamais en base),
+  écrites sous le verrou de `completeDocumentIngest`. `GET /v1/documents/:id/figures[/:n]`.
 - Fiche de révision (ADR-0014) : `{ type: "notes", documentId }`, même chemin que le quiz
   (`parseNotes`). Leçon → fiche de cours, chaque point appuyé sur un passage retrouvé mot pour
   mot ; exercices → fiche méthode, jamais les devoirs (`reusesDocument`). `GET /v1/notes/:id`.

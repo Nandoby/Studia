@@ -48,3 +48,10 @@ export {
   quizText,
 } from "./quiz.ts";
 export { NOTES_PROMPT, notesText, notesUserMessage, parseNotes } from "./notes.ts";
+export {
+  FIGURES_PER_PAGE_MAX,
+  FIGURES_PROMPT,
+  figuresMessages,
+  parseFigures,
+  type LocatedFigure,
+} from "./figures.ts";

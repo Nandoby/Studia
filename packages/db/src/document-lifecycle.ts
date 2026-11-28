@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { withUser, type Db } from "./client.ts";
-import { documentPages, documents } from "./schema/index.ts";
+import { documentFigures, documentPages, documents } from "./schema/index.ts";
 
 /**
  * Clés de stockage d'un document (STU-016, ADR-0011). Le navigateur n'écrit que dans la zone
@@ -10,6 +10,22 @@ export const incomingKey = (ownerId: string, documentId: string) =>
   `incoming/${ownerId}/${documentId}`;
 export const documentKey = (ownerId: string, documentId: string) =>
   `documents/${ownerId}/${documentId}`;
+
+/** Au plus autant d'illustrations par document (STU-101) : borne aussi leur effacement. */
+export const MAX_FIGURES = 30;
+/** Clé d'une illustration découpée dans la photo du cours, rang à partir de 1 (STU-101). */
+export const figureKey = (ownerId: string, documentId: string, figureIndex: number) =>
+  `${documentKey(ownerId, documentId)}/figures/${figureIndex}`;
+
+/** Une illustration repérée et découpée par le worker, telle qu'enregistrée (STU-101). */
+export interface FigureRecord {
+  figureIndex: number;
+  pageIndex: number;
+  label: string;
+  decorative: boolean;
+  width: number;
+  height: number;
+}
 
 /**
  * Enregistre un fichier reçu et contrôlé (fonction SQL `studia_confirm_upload`, sous la RLS de
@@ -127,11 +143,23 @@ export function replaceDocumentFile(
 /**
  * Enregistre le texte lu, page par page, et rend le document utilisable. Faux si le document a
  * été supprimé ou n'est plus en cours de lecture : rien n'est alors écrit.
+ *
+ * Illustrations (STU-101) : `writeFigures` écrit leurs objets pendant que la ligne est verrouillée
+ * par la mise à jour, puis elles sont enregistrées. Une suppression par l'API attend ce verrou et
+ * efface ensuite les objets : aucune illustration ne survit au document. Si `writeFigures` échoue,
+ * rien n'est enregistré et l'erreur remonte.
  */
 export function completeDocumentIngest(
   db: Db,
   id: string,
-  result: { attempt: string; pages: string[]; model: string; costMicroEur: number },
+  result: {
+    attempt: string;
+    pages: string[];
+    model: string;
+    costMicroEur: number;
+    figures?: FigureRecord[];
+  },
+  writeFigures?: () => Promise<void>,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const updated = await tx
@@ -147,6 +175,12 @@ export function completeDocumentIngest(
       .where(stillMine(id, result.attempt))
       .returning({ id: documents.id });
     if (updated.length === 0) return false;
+    const figures = (result.figures ?? []).slice(0, MAX_FIGURES);
+    if (figures.length > 0) await writeFigures?.();
+    await tx.delete(documentFigures).where(eq(documentFigures.documentId, id));
+    if (figures.length > 0) {
+      await tx.insert(documentFigures).values(figures.map((f) => ({ ...f, documentId: id })));
+    }
     await tx.delete(documentPages).where(eq(documentPages.documentId, id));
     if (result.pages.length > 0) {
       await tx

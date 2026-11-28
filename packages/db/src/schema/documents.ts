@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -147,6 +148,42 @@ export const documentPages = pgTable(
     unique("document_pages_document_id_id_unique").on(t.documentId, t.id),
     check("document_pages_page_index_non_negative", sql`${t.pageIndex} >= 0`),
     pgPolicy("document_pages_select_via_document", {
+      to: appRole,
+      for: "select",
+      using: ownsParentDocument(t.documentId),
+    }),
+  ],
+);
+
+/**
+ * Illustrations repérées sur la photo d'un cours (STU-101) : schéma, carte, figure… découpées
+ * par le worker et rangées à part dans le stockage (`figureKey`, jamais enregistrée ici). Écrites
+ * par le worker d'ingestion ; lecture seule pour l'élève, via le document parent.
+ */
+export const documentFigures = pgTable(
+  "document_figures",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    documentId: uuid()
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    /** Rang de la figure dans le document, à partir de 1 : celui de sa clé de stockage. */
+    figureIndex: integer().notNull(),
+    pageIndex: integer().notNull(),
+    /** Courte description écrite par le modèle : donnée non fiable. */
+    label: text().notNull(),
+    /** Décoration (icône, cadre) : montrée avec la photo, jamais dans une fiche. */
+    decorative: boolean().notNull().default(false),
+    width: integer().notNull(),
+    height: integer().notNull(),
+  },
+  (t) => [
+    uniqueIndex("document_figures_document_figure_unique").on(t.documentId, t.figureIndex),
+    check(
+      "document_figures_ranges",
+      sql`${t.figureIndex} >= 1 and ${t.pageIndex} >= 0 and ${t.width} > 0 and ${t.height} > 0 and char_length(${t.label}) <= 200`,
+    ),
+    pgPolicy("document_figures_select_via_document", {
       to: appRole,
       for: "select",
       using: ownsParentDocument(t.documentId),

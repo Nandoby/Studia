@@ -141,6 +141,13 @@
       "when": 1795873926215,
       "tag": "0019_notes_generations",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795878399417,
+      "tag": "0020_document_figures",
+      "breakpoints": true
     }
   ]
 }
