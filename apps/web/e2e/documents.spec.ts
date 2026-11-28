@@ -157,6 +157,39 @@ test("lecture : la photo du cours s'affiche avec le texte lu (STU-098)", async (
   await expectNoA11yViolations(page);
 });
 
+test("lecture : les illustrations du cours s'affichent sous leur page (STU-101)", async ({
+  page,
+}) => {
+  const open = await readCourse(page);
+  // Le worker ne tourne pas : la liste et les images des illustrations sont jouées ici.
+  const label = "Triangle rectangle <img src=x onerror=\"document.title='piraté'\">";
+  const figure = (index: number, decorative: boolean) => ({
+    index,
+    page: 0,
+    label: decorative ? "Petite étoile" : label,
+    decorative,
+    width: 40,
+    height: 30,
+  });
+  await page.route(/\/v1\/documents\/[0-9a-f-]{36}\/figures$/, (route) =>
+    route.fulfill({ json: { figures: [figure(1, false), figure(2, true)] } }),
+  );
+  await page.route(/\/v1\/documents\/[0-9a-f-]{36}\/(file|figures\/\d+)$/, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: PNG }),
+  );
+  await open.click();
+
+  const figures = page.getByRole("region", { name: fr.documents.figures.heading });
+  // La décoration reste sur la photo : seule l'illustration utile est montrée.
+  await expect(figures.getByTestId("figure")).toHaveCount(1);
+  await expect(figures.getByTestId("figure")).toBeVisible();
+  // La description vient du modèle : texte alternatif seulement, jamais interprétée.
+  await expect(figures.getByTestId("figure")).toHaveAttribute("alt", label);
+  await expect(figures.getByRole("link")).toHaveAttribute("href", /\/figures\/1$/);
+  expect(await page.title()).not.toContain("piraté");
+  await expectNoA11yViolations(page);
+});
+
 test("lecture : sans photo disponible, seul le texte lu s'affiche", async ({ page }) => {
   // API réelle : la lecture jouée n'est pas finie en base, la photo n'est donc pas servie.
   await (await readCourse(page)).click();

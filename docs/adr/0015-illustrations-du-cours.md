@@ -58,13 +58,28 @@ parcourt pas les rangs d'illustrations.
   `nosniff`, `sandbox`), 120 lectures par minute.
 
 La description vient du modèle d'après une image de l'élève : donnée non fiable, affichée comme
-texte (texte alternatif), jamais interprétée. Si elle entre un jour dans une consigne (fiche,
-quiz), elle y sera passée comme donnée délimitée, au même titre que le cours.
+texte (texte alternatif), jamais interprétée.
+
+### Affichage
+
+- **Cours** : sous le texte de chaque page, une galerie compacte de ses illustrations, hors
+  décorations (elles restent visibles sur la photo). Une illustration n'est jamais agrandie
+  au-delà de sa taille réelle.
+- **Fiche de cours** (`notes-v2`) : le worker passe au modèle la liste des illustrations non
+  décoratives (`documentFiguresFor`) dans un bloc `<figures>` du message, en JSON aux chevrons
+  échappés : une description ne peut pas refermer le bloc ni passer pour une consigne. Un point de
+  partie peut citer une illustration par son rang (`NotePoint.figure`). `parseNotes` ne la garde
+  que si elle existe, n'est pas décorative, est sur la page du passage cité et n'a pas déjà été
+  donnée à un autre point ; sinon le point reste, sans elle. L'essentiel et la fiche méthode n'en
+  citent jamais. Une panne de lecture des illustrations ne fait pas échouer la fiche.
+- Rendu par un composant dédié (`StudyCourseFigure`), jamais par une image Markdown
+  (`UiMarkdown` refuse toujours les images). Introuvable (cours supprimé, erreur) : masquée.
 
 ## Conséquences
 
-- Seconde PR de STU-101 : les illustrations dans le texte du cours et à côté des points de la fiche
-  (la fiche pourra citer une illustration par son rang, vérifié comme les passages).
+- Essai réel (5 pages d'un cahier d'anglais) : une couverture donne 1 illustration ; une page
+  d'alphabet illustré, 25 vignettes, montrées en galerie. Cette page étant classée « exercices »,
+  sa fiche méthode n'en cite aucune, comme prévu.
 - Une lecture coûte un appel de plus au modèle rapide.
 - Les illustrations sont effacées avec le cours ; la purge RGPD (STU-055) passe par la même
   suppression.
@@ -74,3 +89,5 @@ quiz), elle y sera passée comme donnée délimitée, au même titre que le cour
 - Essai sur des schémas dessinés à la main (géométrie, SVT) et banc d'essai dans
   `packages/prompts/evals`.
 - PDF scannés (STU-092) : une passe de repérage par page.
+- Placer chaque vignette à côté du mot qu'elle illustre dans le texte du cours (aujourd'hui en
+  galerie sous la page).

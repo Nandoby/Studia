@@ -47,7 +47,13 @@ export {
   quizDocument,
   quizText,
 } from "./quiz.ts";
-export { NOTES_PROMPT, notesText, notesUserMessage, parseNotes } from "./notes.ts";
+export {
+  NOTES_PROMPT,
+  notesText,
+  notesUserMessage,
+  parseNotes,
+  type NotesFigure,
+} from "./notes.ts";
 export {
   FIGURES_PER_PAGE_MAX,
   FIGURES_PROMPT,

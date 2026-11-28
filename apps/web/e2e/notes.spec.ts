@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { readCourse } from "./course.ts";
+import { PNG, readCourse } from "./course.ts";
 import { expectNoA11yViolations, fr } from "./fixtures.ts";
 
 // Fiche de révision tirée d'un cours (STU-027, ADR-0014). Le worker ne tourne pas pendant ces
@@ -141,6 +141,43 @@ test("fiche : une leçon donne l'essentiel, les parties et le passage du cours d
 
   await page.getByRole("link", { name: fr.notes.backToDocuments }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: fr.documents.title })).toBeVisible();
+});
+
+test("fiche : un point montre l'illustration du cours qu'il cite (STU-101)", async ({ page }) => {
+  const illustrated = structuredClone(LESSON);
+  const [first] = illustrated.sections;
+  if (first?.points[1]) Object.assign(first.points[1], { figure: 2 });
+  const course = { id: randomUUID(), title: "pythagore" };
+  await page.route(/\/v1\/documents\/[0-9a-f-]{36}\/figures$/, (route) =>
+    route.fulfill({
+      json: {
+        figures: [
+          {
+            index: 2,
+            page: 0,
+            label: "Triangle rectangle",
+            decorative: false,
+            width: 40,
+            height: 30,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(/\/v1\/documents\/[0-9a-f-]{36}\/figures\/\d+$/, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: PNG }),
+  );
+  await startNotes(page, { status: "succeeded", notes: illustrated, document: course });
+
+  const figures = page.getByTestId("figure");
+  await expect(figures).toHaveCount(1);
+  await expect(figures).toHaveAttribute("alt", "Triangle rectangle");
+  await expect(figures).toHaveAttribute("src", `/v1/documents/${course.id}/figures/2`);
+  // Le point illustré est bien celui qui cite l'illustration.
+  await expect(
+    page.getByRole("listitem").filter({ has: figures }).getByText(fr.notes.point.rule),
+  ).toBeVisible();
+  await expectNoA11yViolations(page);
 });
 
 test("fiche : des exercices donnent la méthode et un exemple, corrigé à la demande", async ({

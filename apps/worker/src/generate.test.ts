@@ -41,6 +41,7 @@ function fakeStore(
       },
     turns: async () => turns,
     documentPages: async () => pages,
+    documentFigures: async () => [],
     complete: async (_id, result) => {
       calls.push(["complete", result]);
       return true;
@@ -720,6 +721,47 @@ describe("fiche de révision tirée d'un cours (STU-027)", () => {
     ]);
     expect(saved).toMatchObject(usage);
     expect(events.map((e) => e.type)).toEqual(["status", "usage", "done"]);
+  });
+
+  it("propose les illustrations du cours et garde celle qu'un point cite (STU-101)", async () => {
+    const illustrated = JSON.stringify({
+      kind: "lesson",
+      title: "Pythagore",
+      objective: "le théorème de Pythagore",
+      sections: [
+        {
+          title: "Le théorème",
+          points: [
+            { ...point("Point 1", "le carré de l'hypoténuse est égal à la somme"), figure: 1 },
+            { ...point("Point 2", "L'hypoténuse est le côté opposé à l'angle droit."), figure: 1 },
+            point("Point 3", "La réciproque permet de prouver qu'un triangle est rectangle."),
+          ],
+        },
+      ],
+    });
+    const store = notesStore();
+    const asked: unknown[] = [];
+    store.store.documentFigures = async (...args) => {
+      asked.push(args);
+      return [{ index: 1, page: 0, label: "Triangle rectangle" }];
+    };
+    const { llm, requests } = fakeLlm([illustrated]);
+    const { calls } = await run(llm, store);
+    expect(asked).toEqual([[DOC, "u"]]);
+    expect(JSON.stringify(requests[0]?.messages)).toContain("Triangle rectangle");
+    const saved = calls[0]?.[1] as {
+      output: { sections: Array<{ points: Array<{ figure: number | null }> }> };
+    };
+    // Le second point est sur une autre page que l'illustration : il la perd.
+    expect(saved.output.sections[0]?.points.map((p) => p.figure)).toEqual([1, null, null]);
+
+    // Illustrations illisibles : la fiche se fait sans elles.
+    const broken = notesStore();
+    broken.store.documentFigures = async () => {
+      throw new Error("base indisponible");
+    };
+    const without = await run(fakeLlm([illustrated]).llm, broken);
+    expect(without.calls[0]?.[0]).toBe("complete");
   });
 
   it("échoue et rembourse sans cours, ou si la fiche est trop maigre ou refusée", async () => {

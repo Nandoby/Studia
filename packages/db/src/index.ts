@@ -14,8 +14,10 @@ export {
   continueGeneration,
   failStaleGenerations,
   conversationTurns,
+  documentFiguresFor,
   documentPagesFor,
   type ConversationTurn,
+  type CourseFigure,
 } from "./generation-lifecycle.ts";
 export {
   claimDocumentIngest,
