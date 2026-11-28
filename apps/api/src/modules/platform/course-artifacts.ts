@@ -1,37 +1,44 @@
 import { documents, eq, generations, sql, withUser, type Db } from "@studia/db";
-import { Quiz, QuizDetail } from "@studia/schemas";
+import { Notes, NotesDetail, Quiz, QuizDetail } from "@studia/schemas";
 import { Hono } from "hono";
+import type { z } from "zod";
 import type { AuthService } from "../identity/auth.ts";
 import { requireSession, type AuthedEnv } from "../identity/session.ts";
 
 export interface QuizDeps {
   auth: AuthService;
-  /** Connexion studia_api : lecture sous RLS, donc seulement les quiz de l'élève. */
+  /** Connexion studia_api : lecture sous RLS, donc seulement les générations de l'élève. */
   apiDb: Db;
   rateLimit?: (key: string, rule: { windowMs: number; max: number }) => Promise<boolean>;
 }
 
-/** L'écran relit un quiz en préparation toutes les 1,5 seconde : large pour deux onglets. */
+/** L'écran relit une génération en préparation toutes les 1,5 seconde : large pour deux onglets. */
 const READ_RATE = { windowMs: 60_000, max: 120 } as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Au-delà, une génération en cours est tenue pour bloquée (le balai du worker la clôt). */
 const ACTIVE_WINDOW = sql`now() - interval '15 minutes'`;
 
+interface CourseArtifact<K extends "quiz" | "notes"> {
+  type: K;
+  /** Résultat attendu en base (`generations.output`), revalidé à la lecture. */
+  output: z.ZodType;
+  /** Corps de la réponse, le résultat sous la clé `type`. */
+  detail: z.ZodType;
+}
+
 /**
- * Quiz tiré d'un cours (STU-030, ADR-0013). Le quiz est créé par `POST /v1/generations`
- * (`{ type: "quiz", documentId }`) ; cette route le rend une fois prêt, bonnes réponses
- * comprises : la correction se fait à l'écran, question par question. Ni coût, ni modèle, ni
- * trace de modération ne sont lus.
+ * Lecture d'une génération tirée d'un cours : quiz (STU-030, ADR-0013) ou fiche (STU-027,
+ * ADR-0014). Créée par `POST /v1/generations` (`{ type, documentId }`), rendue ici une fois
+ * prête. Ni coût, ni modèle, ni trace de modération ne sont lus.
  */
-export function quizRoutes(deps: QuizDeps) {
+function courseArtifactRoutes<K extends "quiz" | "notes">(deps: QuizDeps, kind: CourseArtifact<K>) {
   const routes = new Hono<AuthedEnv>();
   routes.use(requireSession(deps.auth));
 
-  // GET /v1/quizzes/:id — un quiz de l'élève : en cours, prêt ou en échec.
   routes.get("/:id", async (c) => {
     const limited =
-      deps.rateLimit && !(await deps.rateLimit(`quiz:read:${c.get("userId")}`, READ_RATE));
+      deps.rateLimit && !(await deps.rateLimit(`${kind.type}:read:${c.get("userId")}`, READ_RATE));
     if (limited) return c.json({ error: "rate_limited" }, 429);
     const id = c.req.param("id");
     // Même réponse pour « inconnu » et « à quelqu'un d'autre » : on ne révèle pas l'existence.
@@ -55,12 +62,12 @@ export function quizRoutes(deps: QuizDeps) {
         .leftJoin(documents, eq(documents.id, generations.documentId))
         .where(eq(generations.id, id.toLowerCase())),
     );
-    if (!row || row.type !== "quiz") return c.json({ error: "not_found" }, 404);
+    if (!row || row.type !== kind.type) return c.json({ error: "not_found" }, 404);
 
-    const quiz = row.status === "succeeded" ? Quiz.safeParse(row.output) : null;
+    const result = row.status === "succeeded" ? kind.output.safeParse(row.output) : null;
     // Résultat illisible en base, ou génération restée en attente : présenté comme un échec.
-    const broken = (row.status === "succeeded" && !quiz?.success) || row.stale;
-    const body = QuizDetail.parse({
+    const broken = (row.status === "succeeded" && !result?.success) || row.stale;
+    const body = kind.detail.parse({
       id: row.id,
       status: broken ? "failed" : row.status,
       document:
@@ -74,12 +81,23 @@ export function quizRoutes(deps: QuizDeps) {
         : row.status === "failed"
           ? (row.error ?? "generation_failed")
           : null,
-      quiz: quiz?.success ? quiz.data : null,
+      [kind.type]: result?.success ? result.data : null,
       createdAt: row.createdAt.toISOString(),
     });
     c.header("cache-control", "no-store");
-    return c.json(body);
+    return c.json(body as Record<string, unknown>);
   });
 
   return routes;
 }
+
+/**
+ * GET /v1/quizzes/:id — un quiz de l'élève, bonnes réponses comprises : la correction se fait à
+ * l'écran, question par question.
+ */
+export const quizRoutes = (deps: QuizDeps) =>
+  courseArtifactRoutes(deps, { type: "quiz", output: Quiz, detail: QuizDetail });
+
+/** GET /v1/notes/:id — une fiche de révision de l'élève, avec les passages du cours. */
+export const notesRoutes = (deps: QuizDeps) =>
+  courseArtifactRoutes(deps, { type: "notes", output: Notes, detail: NotesDetail });

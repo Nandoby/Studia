@@ -414,5 +414,25 @@ describe.skipIf(!baseUrl)("POST /v1/generations (STU-023)", () => {
       expect(enqueued).toEqual([]);
       expect(await balance(user)).toBe(0);
     });
+
+    it("crée une fiche de révision sur un cours lu, aux mêmes conditions (STU-027)", async () => {
+      const user = await newUser();
+      const documentId = await course(user);
+      const res = await post(user, { type: "notes", documentId, locale: "fr" });
+      expect(res.status).toBe(202);
+      const { generationId } = CreateGenerationResponse.parse(await res.json());
+      expect(enqueued).toEqual([generationId]);
+      const [row] = await owner.db
+        .select()
+        .from(generations)
+        .where(eq(generations.id, generationId));
+      expect(row).toMatchObject({ type: "notes", documentId, input: null });
+
+      const other = await newUser();
+      const refused = await post(user, { type: "notes", documentId: await course(other) });
+      expect(refused.status).toBe(404);
+      // Une fiche part d'un document, jamais d'un énoncé.
+      expect((await post(user, { type: "notes", input: "x" })).status).toBe(422);
+    });
   });
 });

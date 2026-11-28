@@ -421,7 +421,9 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
             ),
           ),
         );
+      expect(await raw("deck", "x", null)).toBe("invalid_input");
       expect(await raw("notes", "x", null)).toBe("invalid_input");
+      expect(await raw("notes", "x", randomUUID())).toBe("invalid_input");
       expect(await raw("quiz", "x", null)).toBe("invalid_input");
       expect(await raw("quiz", "x", randomUUID())).toBe("invalid_input");
       expect(await raw("solution", "x", randomUUID())).toBe("invalid_input");
@@ -516,6 +518,29 @@ describe.skipIf(!baseUrl)("cycle de vie d'une génération (STU-023)", () => {
           .set({ deletedAt: new Date() })
           .where(eq(documents.id, documentId));
         expect(await documentPagesFor(db, documentId, user)).toBeNull();
+      });
+
+      it("démarre une fiche de révision sur son cours, aux mêmes conditions (STU-027)", async () => {
+        const user = await newUser();
+        const other = await newUser();
+        const documentId = await course(user);
+        const notes = (userId: string, id: string) =>
+          startGeneration(apiDb, userId, { type: "notes", documentId: id });
+
+        const id = await notes(user, documentId);
+        expect(await generation(id)).toMatchObject({
+          type: "notes",
+          status: "queued",
+          documentId,
+          input: null,
+        });
+        expect(await balance(user)).toBe(FREE_CREDITS - 1);
+        expect(await claimGeneration(db, id)).toMatchObject({ type: "notes", documentId });
+
+        for (const refused of [await course(user, { status: "processing" }), await course(other)]) {
+          expect(await refusal(notes(user, refused))).toBe("document_not_ready");
+        }
+        expect(await balance(user)).toBe(FREE_CREDITS - 1);
       });
 
       it("garde le quiz si le cours est supprimé ensuite", async () => {

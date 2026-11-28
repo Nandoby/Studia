@@ -95,9 +95,12 @@ export const CreateGenerationRequest = z.discriminatedUnion("type", [
     /** Mode examen : fixé au lancement, le tuteur ne donne jamais la réponse. */
     exam: z.boolean().default(false),
   }),
-  /** Quiz tiré d'un cours déposé et déjà lu (STU-030) : pas d'énoncé, le document suffit. */
+  /**
+   * Quiz (STU-030) ou fiche de révision (STU-027) tirés d'un cours déposé et déjà lu : pas
+   * d'énoncé, le document suffit.
+   */
   z.object({
-    type: z.literal("quiz"),
+    type: z.enum(["quiz", "notes"]),
     documentId: z.uuid(),
     /**
      * Langue de l'interface de l'élève au moment de la demande : celle des consignes et des
@@ -291,6 +294,100 @@ export const QuizDetail = z.object({
   createdAt: z.string(),
 });
 export type QuizDetail = z.infer<typeof QuizDetail>;
+
+/* ── Fiche de révision tirée d'un cours (STU-027, ADR-0014) ───────────────────────────── */
+
+/** Longueur minimale du passage qui appuie un point de la fiche, comme pour le quiz. */
+export const NOTES_QUOTE_MIN = QUIZ_QUOTE_MIN;
+/** En dessous, une fiche de cours n'apprend rien : elle est refusée plutôt que montrée. */
+export const NOTES_MIN_POINTS = 3;
+export const NOTES_MAX_POINTS = 30;
+export const NOTES_MAX_SECTIONS = 8;
+export const NOTES_MIN_STEPS = 2;
+export const NOTES_MAX_STEPS = 10;
+
+/**
+ * Un point d'une fiche de cours, appuyé sur un passage du cours retrouvé mot pour mot :
+ * - `definition` : un mot et ce qu'il veut dire (`term` renseigné) ;
+ * - `rule` : une propriété, une règle, une formule ;
+ * - `fact` : un fait ou une idée à retenir ;
+ * - `example` : un exemple donné par le cours.
+ */
+export const NotePoint = z.object({
+  type: z.enum(["definition", "rule", "fact", "example"]),
+  term: z.string().trim().min(1).max(120).nullable().default(null),
+  text: z.string().trim().min(1).max(600),
+  source: QuizSource,
+});
+export type NotePoint = z.infer<typeof NotePoint>;
+
+export const NoteSection = z.object({
+  title: z.string().trim().min(1).max(120),
+  points: z.array(NotePoint).min(1).max(NOTES_MAX_POINTS),
+});
+export type NoteSection = z.infer<typeof NoteSection>;
+
+/** Une étape de méthode : ce qu'on fait, et pourquoi (Markdown + LaTeX). */
+export const NoteStep = z.object({ text: z.string().trim().min(1).max(600) });
+
+/**
+ * Exemple résolu d'une fiche méthode : un exercice nouveau, jamais un de ceux du document (ce
+ * sont les devoirs de l'élève).
+ */
+export const NoteExample = z.object({
+  statement: z.string().trim().min(1).max(600),
+  steps: z.array(z.string().trim().min(1).max(600)).min(1).max(NOTES_MAX_STEPS),
+  answer: z.string().trim().min(1).max(300),
+});
+
+const notesBase = {
+  title: z.string().trim().min(1).max(120),
+  /** Ce que la fiche fait travailler, montré à l'élève, comme pour le quiz. */
+  objective: z.string().trim().max(200).default(""),
+};
+
+/** Résultat d'une génération `notes` (`generations.output`), validé en entier avant affichage. */
+export const Notes = z
+  .discriminatedUnion("kind", [
+    /** Leçon : fiche de cours, chaque point appuyé sur le cours. */
+    z.object({
+      kind: z.literal("lesson"),
+      ...notesBase,
+      sections: z.array(NoteSection).min(1).max(NOTES_MAX_SECTIONS),
+      /** L'essentiel en quelques points, eux aussi appuyés sur le cours. */
+      essentials: z.array(NotePoint).max(5).default([]),
+    }),
+    /** Exercices : fiche méthode, étapes et exemple résolu sur un exercice nouveau. */
+    z.object({
+      kind: z.literal("practice"),
+      ...notesBase,
+      steps: z.array(NoteStep).min(NOTES_MIN_STEPS).max(NOTES_MAX_STEPS),
+      example: NoteExample.nullable(),
+      /** Erreurs fréquentes à éviter. */
+      pitfalls: z.array(z.string().trim().min(1).max(300)).max(5).default([]),
+    }),
+  ])
+  .refine(
+    (notes) =>
+      notes.kind !== "lesson" ||
+      notes.sections.reduce((n, s) => n + s.points.length, 0) >= NOTES_MIN_POINTS,
+    { path: ["sections"] },
+  );
+export type Notes = z.infer<typeof Notes>;
+
+/**
+ * GET /v1/notes/:id. `notes` est null tant que la génération n'a pas abouti ; `error` porte le
+ * code d'échec. Le document peut avoir été supprimé depuis : la fiche reste lisible.
+ */
+export const NotesDetail = z.object({
+  id: z.uuid(),
+  status: ExerciseStatus,
+  document: z.object({ id: z.uuid(), title: z.string() }).nullable(),
+  error: z.string().nullable(),
+  notes: Notes.nullable(),
+  createdAt: z.string(),
+});
+export type NotesDetail = z.infer<typeof NotesDetail>;
 
 /** Événements diffusés sur GET /v1/generations/:id/stream (SSE). */
 export const SseEvent = z.discriminatedUnion("type", [

@@ -8,6 +8,13 @@ import {
   QuizQuestion,
   type QuizQuestion as Question,
 } from "@studia/schemas";
+import {
+  findQuote,
+  firstJsonObject,
+  normalize,
+  reusesDocument,
+  studentLanguage,
+} from "./source.ts";
 
 /**
  * Quiz tiré d'un document déposé par l'élève (STU-030, ADR-0013). Le document est fourni par le
@@ -61,14 +68,12 @@ Le premier "kind" est la nature du document ("lesson" ou "practice") ; celui de 
 "answer" : pour "mcq", le rang (à partir de 0) de la proposition juste ; pour "true_false", true ou false.`,
 } as const;
 
-const LANGUAGES: Record<string, string> = { fr: "français", en: "anglais" };
-
 /**
  * Demande du quiz, avec la langue dans laquelle s'adresser à l'élève (`users.locale`). Langue
  * inconnue : français, la langue par défaut du produit.
  */
 export function quizUserMessage(locale: string): string {
-  const language = Object.hasOwn(LANGUAGES, locale) ? LANGUAGES[locale] : LANGUAGES.fr;
+  const language = studentLanguage(locale);
   return `Écris le quiz d'entraînement sur ce document. Langue de l'élève : ${language}.`;
 }
 
@@ -78,92 +83,6 @@ export const QUIZ_SOURCE_MAX_CHARS = 60_000;
 /** Le document tel qu'il est passé au modèle : les pages à la suite, séparées par une ligne vide. */
 export function quizDocument(pages: readonly string[]): string {
   return pages.join("\n\n");
-}
-
-/**
- * Espaces, apostrophes et casse unifiés : un passage recopié n'est pas refusé pour si peu.
- * `origin[i]` : position, dans le texte d'origine, du caractère qui a donné le i-ième caractère
- * normalisé. Sert à retrouver le passage tel qu'il est écrit dans le document.
- */
-function normalized(text: string): { text: string; origin: number[] } {
-  let out = "";
-  const origin: number[] = [];
-  let index = 0;
-  for (const char of text) {
-    const folded = /\s/.test(char)
-      ? " "
-      : char.normalize("NFKC").replaceAll(/[‘’ʼ]/g, "'").toLowerCase();
-    for (const unit of folded) {
-      // Suite d'espaces réduite à un seul, aucun en tête.
-      if (unit === " " && (out === "" || out.endsWith(" "))) continue;
-      out += unit;
-      origin.push(index);
-    }
-    index += char.length;
-  }
-  const trimmed = out.trimEnd();
-  return { text: trimmed, origin: origin.slice(0, trimmed.length) };
-}
-const normalize = (text: string) => normalized(text).text;
-
-/**
- * Le passage du document qui correspond à ce qu'a recopié le modèle, tel qu'il y est écrit ;
- * null s'il n'y est pas, ou s'il est plus court que `minLength`.
- */
-function findQuote(
-  pages: readonly string[],
-  quote: string,
-  minLength: number,
-): { page: number; quote: string } | null {
-  const needle = normalize(quote);
-  if (needle.length < minLength) return null;
-  for (const [page, source] of pages.entries()) {
-    const haystack = normalized(source);
-    const at = haystack.text.indexOf(needle);
-    if (at === -1) continue;
-    const start = haystack.origin[at] as number;
-    const last = haystack.origin[at + needle.length - 1] as number;
-    const end = last + (String.fromCodePoint(source.codePointAt(last) ?? 0).length || 1);
-    return { page, quote: source.slice(start, end).trim() };
-  }
-  return null;
-}
-
-/** Sans aucun espace : « (-8)+(-2) » et « (-8) + (-2) » sont le même calcul. */
-const compact = (text: string) => normalize(text).replaceAll(" ", "");
-
-/** Longueur à partir de laquelle un calcul ou une phrase retrouvé dans le document est une reprise. */
-const REUSE_FORMULA_MIN = 5;
-const REUSE_SENTENCE_MIN = 15;
-
-/**
- * La question reprend-elle un exercice du document ? Les exercices déposés sont le travail de
- * l'élève : le quiz ne doit pas en donner les réponses, même si le modèle (ou un document piégé)
- * l'a fait. Sont tenus pour une reprise : l'énoncé entier, un calcul écrit entre $…$, ou une
- * phrase citée entre guillemets, s'ils figurent dans le document.
- */
-function reusesDocument(prompt: string, pages: readonly string[]): boolean {
-  const document = compact(pages.join("\n"));
-  const whole = compact(prompt);
-  if (whole.length >= REUSE_FORMULA_MIN && document.includes(whole)) return true;
-  const formulas = [...prompt.matchAll(/\$+([^$]+)\$+/g)].map((m) => compact(m[1] ?? ""));
-  if (formulas.some((f) => f.length >= REUSE_FORMULA_MIN && document.includes(f))) return true;
-  const quoted = [...prompt.matchAll(/[«"“]\s*([^»"”]+?)\s*[»"”]/g)].map((m) =>
-    compact(m[1] ?? ""),
-  );
-  return quoted.some((q) => q.length >= REUSE_SENTENCE_MIN && document.includes(q));
-}
-
-/** Premier objet JSON du texte : le modèle entoure parfois sa réponse d'un bloc de code. */
-function firstJsonObject(text: string): unknown {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end <= start) return null;
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return null;
-  }
 }
 
 /** Mélange en place (Fisher-Yates) ; `random` injecté dans les tests. */

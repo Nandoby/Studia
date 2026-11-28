@@ -3,6 +3,7 @@ import { createMemoryEventBus } from "@studia/events";
 import {
   LlmError,
   MODELS,
+  NOTES_PROMPT,
   QUIZ_PROMPT,
   SOLUTION_PROMPT,
   TUTOR_PROMPT,
@@ -245,7 +246,7 @@ describe("processGeneration", () => {
   });
 
   it("refuse un type de génération pas encore pris en charge ou sans énoncé", async () => {
-    for (const generation of [{ type: "notes" as const }, { input: null }]) {
+    for (const generation of [{ type: "deck" as const }, { input: null }]) {
       const { llm, requests } = fakeLlm([answer("x")]);
 
       const { calls } = await run(llm, fakeStore(generation));
@@ -659,5 +660,94 @@ describe("quiz tiré d'un cours (STU-030)", () => {
     expect(cut.calls[0]).toEqual(["fail", expect.objectContaining({ error: "truncated" })]);
     const refused = await run(fakeLlm([""], { stopReason: "refusal" }).llm, quizStore());
     expect(refused.calls[0]).toEqual(["fail", expect.objectContaining({ error: "refused" })]);
+  });
+});
+
+describe("fiche de révision tirée d'un cours (STU-027)", () => {
+  const DOC = "d0c00000-0000-4000-8000-000000000002";
+  const PAGES = [
+    "# Pythagore\n\nDans un triangle rectangle, le carré de l'hypoténuse est égal à la somme des carrés des deux autres côtés.",
+    "L'hypoténuse est le côté opposé à l'angle droit. La réciproque permet de prouver qu'un triangle est rectangle.",
+  ];
+  const point = (text: string, quote: string) => ({ type: "fact", text, quote });
+  const NOTES = JSON.stringify({
+    kind: "lesson",
+    title: "Pythagore",
+    objective: "le théorème de Pythagore",
+    sections: [
+      {
+        title: "Le théorème",
+        points: [
+          point("Point 1", "le carré de l'hypoténuse est égal à la somme"),
+          point("Point 2", "L'hypoténuse est le côté opposé à l'angle droit."),
+          point("Inventé", "Pythagore est né à Samos."),
+        ],
+      },
+      {
+        title: "Réciproque",
+        points: [point("Point 3", "La réciproque permet de prouver qu'un triangle est rectangle.")],
+      },
+    ],
+  });
+  const notesStore = (pages: string[] | null = PAGES) =>
+    fakeStore({ type: "notes", input: null, documentId: DOC }, [], pages);
+
+  it("écrit la fiche à partir du cours, passé comme donnée, et la vérifie point par point", async () => {
+    const { llm, requests, moderationRequests } = fakeLlm([NOTES]);
+    const { events, calls } = await run(llm, notesStore());
+
+    expect(requests[0]).toMatchObject({
+      task: "notes",
+      system: NOTES_PROMPT.system,
+      document: PAGES.join("\n\n"),
+    });
+    expect(JSON.stringify(requests[0]?.messages)).toContain("Langue de l'élève : français.");
+    expect(JSON.stringify(requests[0]?.messages)).not.toContain("Pythagore");
+    // Le cours, puis la fiche écrite par le modèle, sont classés.
+    expect(JSON.stringify(moderationRequests[0]?.messages)).toContain("hypoténuse");
+    expect(JSON.stringify(moderationRequests[1]?.messages)).toContain("Point 1");
+
+    const [kind, saved] = calls[0] ?? [];
+    expect(kind).toBe("complete");
+    const { sections } = (
+      saved as { output: { sections: Array<{ points: Array<{ text: string }> }> } }
+    ).output;
+    // Le point dont le passage n'est pas dans le cours est écarté.
+    expect(sections.flatMap((s) => s.points.map((p) => p.text))).toEqual([
+      "Point 1",
+      "Point 2",
+      "Point 3",
+    ]);
+    expect(saved).toMatchObject(usage);
+    expect(events.map((e) => e.type)).toEqual(["status", "usage", "done"]);
+  });
+
+  it("échoue et rembourse sans cours, ou si la fiche est trop maigre ou refusée", async () => {
+    const gone = await run(
+      fakeLlm([NOTES]).llm,
+      fakeStore({ type: "notes", input: null, documentId: null }),
+    );
+    expect(gone.calls).toEqual([["fail", { error: "document_unavailable", refund: true }]]);
+
+    const thin = await run(
+      fakeLlm(['{"kind":"lesson","title":"","sections":[]}']).llm,
+      notesStore(),
+    );
+    expect(thin.calls[0]).toEqual([
+      "fail",
+      expect.objectContaining({ error: "invalid_output", refund: true }),
+    ]);
+
+    const blocked = fakeLlm([NOTES], {
+      moderation: ['{"verdict":"ok"}', '{"verdict":"blocked","category":"violence"}'],
+    });
+    const refused = await run(blocked.llm, notesStore());
+    expect(refused.calls[0]).toEqual([
+      "fail",
+      expect.objectContaining({ error: "moderated", refund: true }),
+    ]);
+
+    const cut = await run(fakeLlm([NOTES], { stopReason: "max_tokens" }).llm, notesStore());
+    expect(cut.calls[0]).toEqual(["fail", expect.objectContaining({ error: "truncated" })]);
   });
 });

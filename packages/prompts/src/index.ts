@@ -47,3 +47,4 @@ export {
   quizDocument,
   quizText,
 } from "./quiz.ts";
+export { NOTES_PROMPT, notesText, notesUserMessage, parseNotes } from "./notes.ts";
