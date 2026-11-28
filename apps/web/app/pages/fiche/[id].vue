@@ -155,16 +155,25 @@ const backLink = computed(() =>
       </div>
 
       <article v-else-if="notes" class="flex flex-col gap-10">
-        <header class="flex flex-col gap-2">
-          <p class="text-sm font-medium text-ink-muted">
+        <!-- En-tête façon intercalaire : l'onglet dit le genre de fiche. -->
+        <header class="flex flex-col">
+          <p
+            class="inline-flex items-center gap-2 self-start rounded-tab px-4 py-2 text-sm font-semibold text-on-tab forced-colors:border"
+            :class="notes.kind === 'lesson' ? 'bg-tab-mint' : 'bg-tab-apricot'"
+          >
+            <StudyNoteIcon :name="notes.kind === 'lesson' ? 'definition' : 'rule'" />
             {{ t(notes.kind === "lesson" ? "notes.kindLesson" : "notes.kindPractice") }}
           </p>
-          <h1 id="fiche" tabindex="-1" class="text-title break-words focus:outline-none">
-            {{ notes.title }}
-          </h1>
-          <p v-if="notes.objective" class="text-ink" data-testid="objectif">
-            {{ t("notes.objective", { objective: notes.objective }) }}
-          </p>
+          <div
+            class="flex flex-col gap-2 rounded-card rounded-tl-none bg-surface px-5 py-6 forced-colors:border md:px-8"
+          >
+            <h1 id="fiche" tabindex="-1" class="text-title break-words focus:outline-none">
+              {{ notes.title }}
+            </h1>
+            <p v-if="notes.objective" class="text-ink-muted" data-testid="objectif">
+              {{ t("notes.objective", { objective: notes.objective }) }}
+            </p>
+          </div>
         </header>
 
         <!-- Fiche de cours : l'essentiel d'abord, puis les parties dans l'ordre du cours. -->
@@ -172,14 +181,27 @@ const backLink = computed(() =>
           <section
             v-if="lesson.essentials.length"
             aria-labelledby="essentiel"
-            class="flex flex-col gap-4 rounded-card bg-surface px-5 py-6 forced-colors:border md:px-8"
+            class="flex flex-col gap-4 rounded-card bg-highlight px-5 py-6 forced-colors:border md:px-8"
           >
-            <h2 id="essentiel" class="text-statement">{{ t("notes.essentials") }}</h2>
-            <ul class="flex list-disc flex-col gap-2 pl-5">
-              <li v-for="(point, index) in lesson.essentials" :key="index" class="text-lg text-ink">
+            <h2 id="essentiel" class="flex items-center gap-2 text-statement text-ink">
+              <StudyNoteIcon name="star" />
+              {{ t("notes.essentials") }}
+            </h2>
+            <ol class="flex flex-col gap-3">
+              <li
+                v-for="(point, index) in lesson.essentials"
+                :key="index"
+                class="flex items-start gap-3 text-lg text-ink"
+              >
+                <span
+                  aria-hidden="true"
+                  class="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-on-primary"
+                >
+                  {{ index + 1 }}
+                </span>
                 <UiMarkdown :source="point.text" />
               </li>
-            </ul>
+            </ol>
           </section>
 
           <section
@@ -188,23 +210,38 @@ const backLink = computed(() =>
             :aria-labelledby="`partie-${s}`"
             class="flex flex-col gap-4"
           >
-            <h2 :id="`partie-${s}`" class="text-statement break-words">{{ section.title }}</h2>
-            <ul class="flex flex-col gap-4">
+            <h2 :id="`partie-${s}`" class="flex items-baseline gap-3 text-statement break-words">
+              <span aria-hidden="true" class="text-ink-muted">{{ s + 1 }}.</span>
+              {{ section.title }}
+            </h2>
+            <ul class="flex flex-col gap-3">
               <li
                 v-for="(point, p) in section.points"
                 :key="p"
-                class="flex flex-col gap-2 border-l-4 border-border-strong pl-4"
+                class="flex flex-col gap-3 rounded-card border-l-8 bg-surface px-5 py-4 forced-colors:border"
+                :class="POINT_STYLE[point.type].edge"
               >
-                <p v-if="pointLabelKey(point)" class="text-sm font-medium text-ink-muted">
-                  {{ t(pointLabelKey(point) as string) }}
-                </p>
-                <p v-else class="text-lg font-semibold text-ink break-words">{{ point.term }}</p>
+                <div class="flex flex-wrap items-center gap-3">
+                  <span
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold text-on-tab"
+                    :class="POINT_STYLE[point.type].tab"
+                  >
+                    <StudyNoteIcon :name="POINT_STYLE[point.type].icon" />
+                    {{ t(`notes.point.${point.type}`) }}
+                  </span>
+                  <span
+                    v-if="point.type === 'definition' && point.term"
+                    class="text-lg font-semibold text-ink break-words"
+                  >
+                    {{ point.term }}
+                  </span>
+                </div>
                 <UiMarkdown :source="point.text" class="text-lg text-ink" />
-                <details class="group">
-                  <summary class="cursor-pointer text-sm font-medium text-ink underline">
+                <details>
+                  <summary class="cursor-pointer text-sm font-medium text-link underline">
                     {{ sourceLabel(point) }}
                   </summary>
-                  <blockquote class="mt-2 text-ink-muted">
+                  <blockquote class="mt-2 border-l-4 border-border-strong pl-3 text-ink-muted">
                     <UiMarkdown :source="point.source.quote" />
                   </blockquote>
                 </details>
@@ -217,9 +254,25 @@ const backLink = computed(() =>
         <template v-else-if="practice">
           <section aria-labelledby="methode" class="flex flex-col gap-4">
             <h2 id="methode" class="text-statement">{{ t("notes.method") }}</h2>
-            <ol class="flex list-decimal flex-col gap-3 pl-6">
-              <li v-for="(step, index) in practice.steps" :key="index" class="text-lg text-ink">
-                <UiMarkdown :source="step.text" />
+            <ol class="flex flex-col">
+              <li
+                v-for="(step, index) in practice.steps"
+                :key="index"
+                class="relative flex gap-4 pb-5 last:pb-0"
+              >
+                <!-- Fil qui relie les étapes : décoratif. -->
+                <span
+                  v-if="index < practice.steps.length - 1"
+                  aria-hidden="true"
+                  class="absolute top-9 bottom-0 left-[1.125rem] w-0.5 bg-border-strong"
+                />
+                <span
+                  aria-hidden="true"
+                  class="relative grid size-9 shrink-0 place-items-center rounded-full bg-primary font-semibold text-on-primary"
+                >
+                  {{ index + 1 }}
+                </span>
+                <UiMarkdown :source="step.text" class="pt-1 text-lg text-ink" />
               </li>
             </ol>
           </section>
@@ -227,9 +280,12 @@ const backLink = computed(() =>
           <section
             v-if="practice.example"
             aria-labelledby="exemple"
-            class="flex flex-col gap-4 rounded-card bg-surface px-5 py-6 forced-colors:border md:px-8"
+            class="flex flex-col gap-4 rounded-card border-l-8 border-tab-pink bg-surface px-5 py-6 forced-colors:border md:px-8"
           >
-            <h2 id="exemple" class="text-statement">{{ t("notes.example") }}</h2>
+            <h2 id="exemple" class="flex items-center gap-2 text-statement">
+              <StudyNoteIcon name="example" />
+              {{ t("notes.example") }}
+            </h2>
             <UiMarkdown :source="practice.example.statement" class="text-lg text-ink" />
             <template v-if="!solutionShown">
               <p class="text-ink-muted">{{ t("notes.tryFirst") }}</p>
@@ -246,11 +302,18 @@ const backLink = computed(() =>
               class="flex flex-col gap-3 focus:outline-none"
             >
               <ol class="flex list-decimal flex-col gap-2 pl-6">
-                <li v-for="(line, index) in practice.example.steps" :key="index" class="text-ink">
+                <li
+                  v-for="(line, index) in practice.example.steps"
+                  :key="index"
+                  class="text-lg text-ink"
+                >
                   <UiMarkdown :source="line" />
                 </li>
               </ol>
-              <div class="flex flex-wrap items-baseline gap-x-2 font-medium text-ink">
+              <div
+                class="flex flex-wrap items-center gap-x-2 self-start rounded-card bg-highlight px-4 py-2 font-medium text-ink"
+              >
+                <StudyNoteIcon name="check" />
                 <span>{{ t("notes.answer") }}</span>
                 <UiMarkdown :source="practice.example.answer" />
               </div>
@@ -263,9 +326,19 @@ const backLink = computed(() =>
             class="flex flex-col gap-4"
           >
             <h2 id="pieges" class="text-statement">{{ t("notes.pitfalls") }}</h2>
-            <ul class="flex list-disc flex-col gap-2 pl-5">
-              <li v-for="(pitfall, index) in practice.pitfalls" :key="index" class="text-ink">
-                <UiMarkdown :source="pitfall" />
+            <ul class="flex flex-col gap-3">
+              <li
+                v-for="(pitfall, index) in practice.pitfalls"
+                :key="index"
+                class="flex items-start gap-3 rounded-card bg-surface px-5 py-4 text-ink forced-colors:border"
+              >
+                <span
+                  aria-hidden="true"
+                  class="grid size-8 shrink-0 place-items-center rounded-full bg-tab-salmon text-on-tab"
+                >
+                  <StudyNoteIcon name="warning" />
+                </span>
+                <UiMarkdown :source="pitfall" class="pt-1" />
               </li>
             </ul>
           </section>
