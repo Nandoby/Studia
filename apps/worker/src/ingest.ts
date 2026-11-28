@@ -42,7 +42,7 @@ export interface IngestStore {
 export interface IngestDeps {
   store: IngestStore;
   /** Null si le stockage n'est pas configuré : la lecture échoue proprement. */
-  files: Pick<ObjectStore, "read" | "write"> | null;
+  files: Pick<ObjectStore, "read" | "write" | "delete"> | null;
   /** Null sans clé : la lecture échoue proprement, le document reste listé. */
   llm: LlmClient | null;
   prepareImage(source: Uint8Array): Promise<PreparedImage>;
@@ -98,15 +98,32 @@ export async function processIngest(
   if (!deps.files || !deps.llm) return retryOr("unavailable");
 
   const files = deps.files;
+  /**
+   * Fichier inutilisable : il ne sera jamais lu, et l'original garderait ses métadonnées
+   * jusqu'à la purge. Effacé une fois l'échec enregistré par ce worker (STU-094).
+   */
+  const discardUnreadable = async (): Promise<IngestOutcome> => {
+    const recorded = await deps.store.fail(documentId, {
+      attempt: document.attempt,
+      error: "unreadable",
+    });
+    log({ documentId, outcome: "failed", error: "unreadable" });
+    if (recorded) {
+      await files.delete(document.storageKey).catch(() => {
+        log({ documentId, warning: "metadata_retained" });
+      });
+    }
+    return "failed";
+  };
   const maxBytes = UPLOAD_TYPES[document.mime as keyof typeof UPLOAD_TYPES].maxBytes;
   let prepared: PreparedImage;
   try {
     prepared = await deps.prepareImage(await files.read(document.storageKey, maxBytes));
   } catch (err) {
-    if (err instanceof ImageError) return fail("unreadable");
+    if (err instanceof ImageError) return discardUnreadable();
     // Fichier disparu ou plus gros qu'au contrôle : inutile de réessayer.
     if (err instanceof StorageError && (err.status === 404 || err.status === 413)) {
-      return fail("unreadable");
+      return discardUnreadable();
     }
     // Panne du stockage, ou du réseau avant toute réponse (erreur de `fetch`, délai dépassé).
     return retryOr("unavailable");

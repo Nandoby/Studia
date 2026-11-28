@@ -79,10 +79,11 @@ tout texte de l'élève.
 
 - Le worker a besoin du stockage (`S3_*`, mêmes variables que l'API) et de `sharp` (binaire
   natif, externe au bundle, installé par `pnpm deploy --prod`).
-- Le fichier **stocké** ne garde aucune métadonnée dès sa première lecture. Seuls restent
-  l'original d'une photo que `sharp` ne sait pas décoder (lecture `unreadable`) et celui dont
-  l'écriture de la copie a échoué au dernier essai (`unavailable`), jusqu'à la purge
-  (30 jours). Entre le dépôt et la lecture (quelques secondes), l'original est en place.
+- Le fichier **stocké** ne garde aucune métadonnée dès sa première lecture. Une photo
+  illisible (`sharp` ne sait pas la décoder) est effacée du stockage dès l'échec enregistré.
+  Seul reste l'original dont l'écriture de la copie a échoué au dernier essai (`unavailable`,
+  journalisé `metadata_retained`), jusqu'à la purge (30 jours). Entre le dépôt et la lecture
+  (quelques secondes), l'original est en place.
 - `GET /v1/documents/:id/pages` rend le texte lu ; `DocumentSummary` porte `reading` et
   `readingError`. L'écran `/documents` suit la lecture et mène à `/documents/:id`.
 - En production, l'appel au modèle passe par un fournisseur hébergé en UE (ADR-0002) : l'API

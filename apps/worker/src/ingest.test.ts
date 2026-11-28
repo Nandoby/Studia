@@ -142,13 +142,26 @@ describe("lecture d'un document (STU-018)", () => {
   });
 
   it("marque illisible un fichier qui n'est pas une image décodable, sans appeler le modèle", async () => {
-    const { deps, store, requests } = setup();
+    const { deps, store, files, requests } = setup();
     deps.prepareImage = async () => {
       throw new ImageError();
     };
     expect(await processIngest(deps, DOC.id)).toBe("failed");
     expect(store.fail).toHaveBeenCalledWith(DOC.id, { ...A, error: "unreadable" });
     expect(requests).toHaveLength(0);
+    // L'original, inutilisable, ne garde pas ses métadonnées jusqu'à la purge (STU-094).
+    expect(files.keys()).toEqual([]);
+  });
+
+  it("garde le fichier d'une photo illisible si l'échec n'a pas pu être enregistré", async () => {
+    const { deps, store, files } = setup();
+    deps.prepareImage = async () => {
+      throw new ImageError();
+    };
+    // Document repris par une autre lecture, ou supprimé : ce n'est plus à ce worker d'agir.
+    store.fail.mockResolvedValueOnce(false);
+    expect(await processIngest(deps, DOC.id)).toBe("failed");
+    expect(files.keys()).toEqual([DOC.storageKey]);
   });
 
   it("marque illisible un fichier disparu du stockage", async () => {
