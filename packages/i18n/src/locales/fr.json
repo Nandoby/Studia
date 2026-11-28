@@ -426,7 +426,6 @@
   },
   "quiz": {
     "start": "M’entraîner sur ce cours",
-    "startHint": "Quelques questions tirées de ton cours. Un quiz utilise un crédit.",
     "startErrors": {
       "insufficient_credits": "Tu as utilisé tous tes crédits de ce mois-ci. Ils reviennent au début du mois prochain.",
       "too_many_active": "Un quiz ou une explication est déjà en cours. Attends la fin, puis réessaie.",
@@ -477,5 +476,52 @@
     "slow": "C’est plus long que prévu. Ton quiz se prépare peut-être encore : réessaie dans un instant.",
     "objective": "Tu t’entraînes sur : {objective}",
     "model": "Comme dans ton exercice"
+  },
+  "notes": {
+    "start": "Faire ma fiche de révision",
+    "startHint": "Une fiche ou un quiz utilise un crédit.",
+    "startErrors": {
+      "insufficient_credits": "Tu as utilisé tous tes crédits de ce mois-ci. Ils reviennent au début du mois prochain.",
+      "too_many_active": "Une fiche, un quiz ou une explication est déjà en cours. Attends la fin, puis réessaie.",
+      "rate_limited": "Tu vas un peu vite. Attends une minute, puis réessaie.",
+      "document_not_ready": "Ce cours n’est plus disponible. Reviens à tes documents.",
+      "generic": "La fiche n’a pas pu démarrer. Réessaie dans un instant."
+    },
+    "preparing": "On prépare ta fiche…",
+    "preparingHint": "Studia relit ton cours et en tire l’essentiel. Ça prend moins d’une minute.",
+    "title": "Fiche de révision",
+    "titleFor": "Fiche de révision : {title}",
+    "backToCourse": "Retour au cours",
+    "backToDocuments": "Retour à tes documents",
+    "notFound": "Cette fiche n’existe pas ou a été supprimée.",
+    "loadError": "Impossible d’afficher cette fiche pour l’instant. Réessaie dans un moment.",
+    "retry": "Réessayer",
+    "slow": "C’est plus long que prévu. Ta fiche se prépare peut-être encore : réessaie dans un instant.",
+    "failed": {
+      "moderated": "Studia ne peut pas préparer de fiche sur ce document. Dépose un cours ou un exercice.",
+      "document_unavailable": "Ce cours a été supprimé : la fiche n’a pas pu être préparée. Ton crédit t’a été rendu.",
+      "document_too_long": "Ce cours est trop long pour une seule fiche. Ton crédit t’a été rendu.",
+      "invalid_output": "Studia n’a pas trouvé assez de matière dans ce cours pour écrire une fiche. Ton crédit t’a été rendu.",
+      "generic": "La fiche n’a pas pu être préparée. Ton crédit t’a été rendu, tu peux réessayer."
+    },
+    "kindLesson": "Fiche de cours",
+    "kindPractice": "Fiche méthode",
+    "objective": "Tu révises : {objective}",
+    "essentials": "L’essentiel",
+    "point": {
+      "definition": "Définition",
+      "rule": "Règle",
+      "fact": "À retenir",
+      "example": "Exemple"
+    },
+    "source": "Voir dans ton cours",
+    "sourcePage": "Voir dans ton cours, page {n}",
+    "method": "La méthode",
+    "example": "Exemple résolu",
+    "tryFirst": "Essaie d’abord seul, puis regarde la correction.",
+    "showSolution": "Voir la correction",
+    "solution": "Correction",
+    "answer": "Résultat :",
+    "pitfalls": "Les pièges à éviter"
   }
 }

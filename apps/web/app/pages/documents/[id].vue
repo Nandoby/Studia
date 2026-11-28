@@ -56,29 +56,33 @@ const readingText = computed(() => {
     : t(`documents.reading.${doc.reading}`);
 });
 
-// --- Quiz sur ce cours (STU-030) : un crédit, puis la page du quiz suit sa préparation.
-const starting = ref(false);
-const startError = ref<QuizStartError | null>(null);
-async function startQuiz() {
+// --- Quiz (STU-030) ou fiche de révision (STU-027) sur ce cours : un crédit chacun, puis leur
+// page suit la préparation.
+type Start = "quiz" | "notes";
+const PAGES: Record<Start, string> = { quiz: "/quiz", notes: "/fiche" };
+const starting = ref<Start | null>(null);
+const startError = ref<{ type: Start; code: QuizStartError } | null>(null);
+async function start(type: Start) {
   if (!summary.value || starting.value) return;
-  starting.value = true;
+  starting.value = type;
   startError.value = null;
   try {
     const { generationId } = CreateGenerationResponse.parse(
       await $fetch("/v1/generations", {
         method: "POST",
-        // La langue de l'interface : celle des consignes et des explications du quiz.
-        body: { type: "quiz", documentId: summary.value.id, locale: locale.value },
+        // La langue de l'interface : celle des consignes et des explications.
+        body: { type, documentId: summary.value.id, locale: locale.value },
       }),
     );
-    await navigateTo(localePath(`/quiz/${generationId}`));
+    await navigateTo(localePath(`${PAGES[type]}/${generationId}`));
   } catch (err) {
     const status = httpStatusOf(err);
     if (status === 401) return navigateTo(localePath("/connexion"));
     if (status === 403) return navigateTo(localePath("/espace"));
-    startError.value = quizStartErrorOf(apiErrorCode(err));
+    // Mêmes codes pour les deux : le message est celui du bouton utilisé.
+    startError.value = { type, code: quizStartErrorOf(apiErrorCode(err)) };
   } finally {
-    starting.value = false;
+    starting.value = null;
   }
 }
 </script>
@@ -115,12 +119,34 @@ async function startQuiz() {
         </header>
 
         <div v-if="summary.reading === 'ready'" class="flex flex-col items-start gap-2">
-          <UiButton size="lg" :loading="starting" @click="startQuiz">
-            {{ t("quiz.start") }}
-          </UiButton>
-          <p class="text-sm text-ink-muted">{{ t("quiz.startHint") }}</p>
+          <div class="flex flex-wrap gap-3">
+            <UiButton
+              size="lg"
+              :loading="starting === 'notes'"
+              :disabled="starting === 'quiz'"
+              @click="start('notes')"
+            >
+              {{ t("notes.start") }}
+            </UiButton>
+            <UiButton
+              size="lg"
+              variant="secondary"
+              :loading="starting === 'quiz'"
+              :disabled="starting === 'notes'"
+              @click="start('quiz')"
+            >
+              {{ t("quiz.start") }}
+            </UiButton>
+          </div>
+          <p class="text-sm text-ink-muted">{{ t("notes.startHint") }}</p>
           <p role="alert" class="font-medium text-danger">
-            {{ startError ? t(`quiz.startErrors.${startError}`) : "" }}
+            {{
+              startError
+                ? t(
+                    `${startError.type === "notes" ? "notes" : "quiz"}.startErrors.${startError.code}`,
+                  )
+                : ""
+            }}
           </p>
         </div>
 

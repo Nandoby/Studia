@@ -90,7 +90,11 @@ par l'élève qui a déposé le document.
 
 ## Conséquences
 
-- Écran de la fiche et bouton depuis la page du cours : seconde PR de STU-027.
+- Écran `/fiche/:id` (seconde PR de STU-027) : relu toutes les 1,5 seconde pendant la préparation,
+  comme le quiz. Leçon : l'essentiel, puis les parties ; le passage du cours de chaque point est
+  montré à la demande. Exercices : la méthode, puis l'exemple, dont la correction ne s'affiche que
+  quand l'élève la demande (il essaie d'abord). La page du cours propose la fiche en premier, le
+  quiz ensuite.
 - Une fiche garde des extraits du cours après sa suppression : la purge RGPD devra les effacer avec
   le cours (STU-055), comme pour le quiz.
 - Une fiche n'apparaît pas dans l'historique des exercices (`GET /v1/generations`).
