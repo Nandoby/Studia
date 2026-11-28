@@ -47,6 +47,15 @@ async function load() {
 // Côté navigateur seulement : le texte du cours n'entre pas dans le HTML rendu par le serveur.
 onMounted(load);
 
+// --- Photo du cours (STU-098) : servie par l'API une fois lue (copie sans métadonnées). Une
+// photo introuvable ou pas encore prête est simplement masquée : le texte lu reste là.
+const photoUrl = computed(() =>
+  summary.value?.kind === "image" && summary.value.reading === "ready"
+    ? `/v1/documents/${summary.value.id}/file`
+    : null,
+);
+const photoBroken = ref(false);
+
 /** Lecture pas finie, ou en échec : la même phrase que dans la liste. */
 const readingText = computed(() => {
   const doc = summary.value;
@@ -149,6 +158,26 @@ async function start(type: Start) {
             }}
           </p>
         </div>
+
+        <figure
+          v-if="photoUrl && !photoBroken"
+          class="flex flex-col gap-3 rounded-card bg-surface p-3 forced-colors:border md:p-4"
+        >
+          <a :href="photoUrl" target="_blank" rel="noopener" class="block">
+            <img
+              :src="photoUrl"
+              :alt="t('documents.photo.alt', { title: summary.title })"
+              loading="lazy"
+              decoding="async"
+              class="max-h-[70vh] w-full rounded-card object-contain"
+              data-testid="photo"
+              @error="photoBroken = true"
+            />
+          </a>
+          <figcaption class="px-2 text-sm text-ink-muted">
+            {{ t("documents.photo.caption") }}
+          </figcaption>
+        </figure>
 
         <article
           v-for="page in pages"

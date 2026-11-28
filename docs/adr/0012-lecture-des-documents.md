@@ -2,7 +2,7 @@
 
 - **Statut** : Accepté
 - **Date** : 2026-11-15
-- **Tickets** : STU-018, STU-094
+- **Tickets** : STU-018, STU-094, STU-098
 - **Complète** : ADR-0011 (dépôt de fichiers), ADR-0008 (générations)
 
 ## Contexte
@@ -84,6 +84,11 @@ tout texte de l'élève.
   Seul reste l'original dont l'écriture de la copie a échoué au dernier essai (`unavailable`,
   journalisé `metadata_retained`), jusqu'à la purge (30 jours). Entre le dépôt et la lecture
   (quelques secondes), l'original est en place.
+- `GET /v1/documents/:id/file` (STU-098) rend la photo du cours à son propriétaire, une fois lue
+  (`ready`) : c'est alors la copie nettoyée. Relayée par l'API (la clé de stockage ne part pas au
+  navigateur), type tiré du contenu (`sniffMime`, image seulement), `no-store`, `nosniff`,
+  `sandbox`, 30 lectures par minute. Les photos lues avant STU-094 (développement seulement)
+  gardent leurs métadonnées : rattrapage à faire avant la production (STU-102).
 - `GET /v1/documents/:id/pages` rend le texte lu ; `DocumentSummary` porte `reading` et
   `readingError`. L'écran `/documents` suit la lecture et mène à `/documents/:id`.
 - En production, l'appel au modèle passe par un fournisseur hébergé en UE (ADR-0002) : l'API

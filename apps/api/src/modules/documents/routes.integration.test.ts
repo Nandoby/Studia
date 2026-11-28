@@ -341,6 +341,43 @@ describe.skipIf(!baseUrl)("dépôt de fichiers (STU-016)", () => {
     expect((await call(null, "GET", `/${id}/pages`)).status).toBe(401);
   });
 
+  it("rend la photo du cours à son propriétaire, une fois lue, avec son type réel (STU-098)", async () => {
+    const user = await newUser();
+    const other = await newUser();
+    const { id } = await deposit(user, JPEG, photo);
+    // Pas encore lue : la photo stockée peut encore porter ses métadonnées (STU-094).
+    expect((await call(user, "GET", `/${id}/file`)).status).toBe(409);
+
+    await workerReads(id, ["# Pythagore"]);
+    const res = await call(user, "GET", `/${id}/file`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await res.arrayBuffer()).equals(Buffer.from(JPEG))).toBe(true);
+
+    expect((await call(other, "GET", `/${id}/file`)).status).toBe(404);
+    expect((await call(user, "GET", "/pas-un-id/file")).status).toBe(404);
+    expect((await call(null, "GET", `/${id}/file`)).status).toBe(401);
+
+    // Un PDF n'a pas encore de photo à montrer (STU-092).
+    const pdf = await deposit(user, PDF);
+    expect((await call(user, "GET", `/${pdf.id}/file`)).status).toBe(404);
+
+    // Limite de débit par compte.
+    limited = "file";
+    expect((await call(user, "GET", `/${id}/file`)).status).toBe(429);
+  });
+
+  it("ne rend jamais comme image un fichier stocké qui n'en est pas une", async () => {
+    const user = await newUser();
+    const { id } = await deposit(user, JPEG, photo);
+    await workerReads(id, ["# Pythagore"]);
+    const row = await rowOf(id);
+    store.put(row?.storageKey as string, new TextEncoder().encode("<html>pas une image</html>"));
+    expect((await call(user, "GET", `/${id}/file`)).status).toBe(404);
+  });
+
   it("donne le motif d'une lecture en échec, jamais un texte libre", async () => {
     const user = await newUser();
     const { id } = await deposit(user, JPEG, photo);

@@ -52,6 +52,8 @@ const RATE_RULES = {
   createImage: [{ windowMs: 86_400_000, max: 60 }],
   // Chaque contrôle interroge le stockage : borné lui aussi.
   complete: [{ windowMs: 60_000, max: 60 }],
+  // Photo du cours (STU-098) : chaque lecture passe en mémoire par l'API (20 Mo au plus).
+  file: [{ windowMs: 60_000, max: 30 }],
 } as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -329,6 +331,29 @@ export function documentRoutes(deps: DocumentDeps) {
     return c.json(
       DocumentPages.parse({ pages: pages.map((p) => ({ index: p.index, text: p.text ?? "" })) }),
     );
+  });
+
+  // GET /v1/documents/:id/file — la photo du cours (STU-098), pour son seul propriétaire (RLS).
+  // Seulement une fois lue : la photo stockée est alors la copie nettoyée par le worker, sans
+  // métadonnées (STU-094). Relayée par l'API : la clé de stockage ne part jamais au navigateur.
+  routes.get("/:id/file", async (c) => {
+    if (await tooFast(c, "file")) return c.json({ error: "rate_limited" }, 429);
+    const id = c.req.param("id");
+    const row = UUID.test(id) ? await find(c.get("userId"), id.toLowerCase()) : undefined;
+    if (!row || row.kind !== "image" || !row.storageKey) return c.json({ error: "not_found" }, 404);
+    if (row.status !== "ready") return c.json({ error: "not_ready" }, 409);
+    const bytes = await store().read(row.storageKey, UPLOAD_TYPES["image/jpeg"].maxBytes);
+    // Le type annoncé vient du contenu, pas de la base : jamais autre chose qu'une image.
+    const mime = sniffMime(bytes.subarray(0, SNIFF_BYTES));
+    if (!mime?.startsWith("image/")) return c.json({ error: "not_found" }, 404);
+    return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": mime,
+      "content-length": String(bytes.byteLength),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "content-disposition": "inline",
+    });
   });
 
   // DELETE /v1/documents/:id — le fichier d'abord, puis la ligne : si le stockage est en panne,

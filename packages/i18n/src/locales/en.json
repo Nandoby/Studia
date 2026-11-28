@@ -422,6 +422,10 @@
       "loadError": "This document can’t be shown right now. Try again in a moment.",
       "retry": "Try again",
       "page": "Page {n}"
+    },
+    "photo": {
+      "alt": "Photo of your lesson “{title}”",
+      "caption": "The photo of your lesson, as you uploaded it. Open it to see it larger."
     }
   },
   "quiz": {
