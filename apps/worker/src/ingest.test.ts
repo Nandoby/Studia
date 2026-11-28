@@ -4,6 +4,8 @@ import { createMemoryStore, StorageError } from "@studia/storage";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cropFigure,
+  FIGURE_MAX_EDGE_PX,
   ImageError,
   MAX_EDGE_PX,
   MAX_INPUT_PIXELS,
@@ -32,24 +34,44 @@ const done = (text: string, stopReason: LlmResult["stopReason"] = "end"): LlmRes
   usage: { inputTokens: 2000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 },
 });
 
-function setup(answer: LlmResult | Error = done("# Cours\n\n$a^2+b^2=c^2$")) {
+/** Repérage des illustrations (STU-101) : aucune, et sans coût, sauf indication contraire. */
+const NO_FIGURES: LlmResult = {
+  ...done('{"figures":[]}'),
+  model: "claude-haiku-5-5",
+  tier: "fast",
+  usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+};
+
+function setup(
+  answer: LlmResult | Error = done("# Cours\n\n$a^2+b^2=c^2$"),
+  figures: LlmResult | Error = NO_FIGURES,
+) {
   const files = createMemoryStore();
   files.put(DOC.storageKey, new Uint8Array([1, 2, 3]));
+  /** Demandes de lecture du texte ; le repérage des illustrations est noté à part. */
   const requests: LlmRequest[] = [];
+  const locates: LlmRequest[] = [];
   const llm: LlmClient = {
     // eslint-disable-next-line require-yield
     async *stream() {
       throw new Error("non utilisé");
     },
     async complete(request) {
-      requests.push(request);
-      if (answer instanceof Error) throw answer;
-      return answer;
+      const reply = request.task === "locate_figures" ? figures : answer;
+      (request.task === "locate_figures" ? locates : requests).push(request);
+      if (reply instanceof Error) throw reply;
+      return reply;
     },
   };
   const store = {
     claim: vi.fn(async (): Promise<ClaimedDocument | null> => DOC),
-    complete: vi.fn(async () => true),
+    // Comme la base : les illustrations sont écrites pendant l'enregistrement.
+    complete: vi.fn(
+      async (_id: string, _result: unknown, write?: () => Promise<void>): Promise<boolean> => {
+        await write?.();
+        return true;
+      },
+    ),
     fail: vi.fn(async () => true),
     // Comme la base : `write` n'est appelé que si la lecture est toujours celle de ce worker.
     replaceFile: vi.fn(
@@ -71,8 +93,9 @@ function setup(answer: LlmResult | Error = done("# Cours\n\n$a^2+b^2=c^2$")) {
       stored: { mime: "image/jpeg", data: CLEAN },
       model: { mime: "image/jpeg", data: new Uint8Array([9]) },
     }),
+    cropFigure: vi.fn(async () => ({ data: new Uint8Array([5, 5]), width: 300, height: 200 })),
   };
-  return { deps, store, files, requests };
+  return { deps, store, files, requests, locates };
 }
 
 describe("lecture d'un document (STU-018)", () => {
@@ -90,14 +113,89 @@ describe("lecture d'un document (STU-018)", () => {
 
     expect(requests[0]?.task).toBe("transcribe");
     expect(JSON.stringify(requests[0]?.messages)).toContain('"media_type":"image/jpeg"');
-    expect(store.complete).toHaveBeenCalledWith(DOC.id, {
-      ...A,
-      pages: ["# Cours\n\n$a^2+b^2=c^2$"],
-      model: "claude-sonnet-5-5",
-      // 2000 × 2 $ + 500 × 10 $ par million, à 0,92 €.
-      costMicroEur: 8280,
-    });
+    expect(store.complete).toHaveBeenCalledWith(
+      DOC.id,
+      {
+        ...A,
+        pages: ["# Cours\n\n$a^2+b^2=c^2$"],
+        model: "claude-sonnet-5-5",
+        // 2000 × 2 $ + 500 × 10 $ par million, à 0,92 €.
+        costMicroEur: 8280,
+        figures: [],
+      },
+      expect.any(Function),
+    );
     expect(store.fail).not.toHaveBeenCalled();
+  });
+
+  it("repère les illustrations, les découpe dans la photo nettoyée et les range à part (STU-101)", async () => {
+    const located = {
+      ...NO_FIGURES,
+      text: JSON.stringify({
+        figures: [
+          { label: "Carte de France", decorative: false, box: [100, 500, 600, 900] },
+          { label: "Drapeau en coin", decorative: true, box: [800, 40, 950, 140] },
+        ],
+      }),
+      usage: { inputTokens: 1000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    };
+    const { deps, store, files, locates } = setup(undefined, located);
+    // Reste d'une lecture précédente qui avait trouvé plus d'illustrations : effacé.
+    files.put(`documents/${DOC.ownerId}/${DOC.id}/figures/7`, new Uint8Array([1]));
+    expect(await processIngest(deps, DOC.id)).toBe("ready");
+
+    expect(locates[0]?.task).toBe("locate_figures");
+    expect(JSON.stringify(locates[0]?.messages)).toContain('"media_type":"image/jpeg"');
+    // Découpées dans la photo nettoyée, dans l'ordre de lecture.
+    expect(deps.cropFigure).toHaveBeenNthCalledWith(1, CLEAN, [800, 40, 950, 140]);
+    const [, saved] = store.complete.mock.calls[0] ?? [];
+    expect(saved).toMatchObject({
+      figures: [
+        { figureIndex: 1, pageIndex: 0, label: "Drapeau en coin", decorative: true },
+        { figureIndex: 2, pageIndex: 0, label: "Carte de France", decorative: false },
+      ],
+    });
+    // Le repérage s'ajoute au coût de la lecture.
+    expect((saved as { costMicroEur: number }).costMicroEur).toBeGreaterThan(8280);
+    expect(files.keys()).toEqual(
+      expect.arrayContaining([
+        `documents/${DOC.ownerId}/${DOC.id}/figures/1`,
+        `documents/${DOC.ownerId}/${DOC.id}/figures/2`,
+      ]),
+    );
+    expect(files.keys()).toHaveLength(3);
+  });
+
+  it("lit le texte même si le repérage des illustrations échoue ou si leur écriture tombe en panne", async () => {
+    for (const figures of [new LlmError("rate_limited"), { ...NO_FIGURES, text: "illisible" }]) {
+      const { deps, store } = setup(undefined, figures);
+      expect(await processIngest(deps, DOC.id)).toBe("ready");
+      expect(store.complete.mock.calls[0]?.[1]).toMatchObject({ figures: [] });
+    }
+
+    const located = {
+      ...NO_FIGURES,
+      text: '{"figures":[{"label":"Carte","box":[100,100,500,500]}]}',
+    };
+    const { deps, store } = setup(undefined, located);
+    // Écriture des illustrations en panne : le texte est enregistré sans elles.
+    store.complete.mockImplementationOnce(async (_id, _result, write) => {
+      await write?.();
+      throw new StorageError("write", 503);
+    });
+    deps.files = {
+      ...createMemoryStore(),
+      read: async () => new Uint8Array([1]),
+      write: async (key: string) => {
+        if (key.includes("/figures/")) throw new StorageError("write", 503);
+      },
+    };
+    expect(await processIngest(deps, DOC.id)).toBe("ready");
+    expect(store.complete).toHaveBeenLastCalledWith(
+      DOC.id,
+      expect.not.objectContaining({ figures: expect.anything() }),
+    );
+    expect(logs.join("\n")).toContain("figures_not_saved");
   });
 
   it("n'écrit jamais le texte du cours dans les journaux", async () => {
@@ -382,6 +480,22 @@ describe("préparation d'une photo", () => {
       expect(Buffer.from(stored.data).includes("TelephoneSecret")).toBe(false);
       expect(Buffer.from(stored.data).includes("LieuSecret")).toBe(false);
     }
+  });
+
+  it("découpe une illustration avec une petite marge, réduite et sans métadonnées (STU-101)", async () => {
+    const source = await photo(4000, 3000).jpeg().toBuffer();
+    const crop = await cropFigure(source, [100, 100, 300, 300]);
+    const meta = await sharp(crop.data).metadata();
+    expect(meta.format).toBe("jpeg");
+    expect(meta.exif).toBeUndefined();
+    // 20 % de 4000 plus 1,5 % de marge de chaque côté : 920 px, sous la limite.
+    expect([crop.width, crop.height]).toEqual([meta.width, meta.height]);
+    expect(crop.width).toBe(920);
+    const big = await cropFigure(source, [0, 0, 900, 900]);
+    expect(Math.max(big.width, big.height)).toBe(FIGURE_MAX_EDGE_PX);
+    await expect(cropFigure(Buffer.from("pas une image"), [0, 0, 500, 500])).rejects.toBeInstanceOf(
+      ImageError,
+    );
   });
 
   it("refuse avant décodage une image aux dimensions démesurées", async () => {

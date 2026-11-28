@@ -5,11 +5,12 @@ import { createDb, withUser, type Db } from "./client.ts";
 import {
   claimDocumentIngest,
   completeDocumentIngest,
+  figureKey,
   failDocumentIngest,
   replaceDocumentFile,
   sweepDocumentIngests,
 } from "./document-lifecycle.ts";
-import { documentPages, documents, users } from "./schema/index.ts";
+import { documentFigures, documentPages, documents, users } from "./schema/index.ts";
 import { createTestDatabase, type TestDatabase } from "./testing.ts";
 
 try {
@@ -211,6 +212,88 @@ describe.skipIf(!baseUrl)("lecture d'un document par le worker (STU-018)", () =>
     expect(await replacing).toBe("replaced");
     await deleting;
     expect(events).toEqual(["écriture", "ligne supprimée"]);
+  });
+
+  it("enregistre les illustrations avec le texte, objets écrits sous verrou (STU-101)", async () => {
+    const id = await received();
+    const attempt = await claim(id);
+    const figure = (figureIndex: number) => ({
+      figureIndex,
+      pageIndex: 0,
+      label: `Figure ${figureIndex}`,
+      decorative: figureIndex === 2,
+      width: 300,
+      height: 200,
+    });
+    let written = 0;
+    const result = { ...text, attempt, figures: [figure(1), figure(2)] };
+    expect(await completeDocumentIngest(db, id, result, async () => void written++)).toBe(true);
+    expect(written).toBe(1);
+    const rows = await db
+      .select()
+      .from(documentFigures)
+      .where(eq(documentFigures.documentId, id))
+      .orderBy(documentFigures.figureIndex);
+    expect(rows.map((r) => [r.figureIndex, r.decorative])).toEqual([
+      [1, false],
+      [2, true],
+    ]);
+    expect(figureKey(alice, id, 2)).toBe(`documents/${alice}/${id}/figures/2`);
+
+    // Visibles du seul propriétaire, effacées avec le document.
+    const seenBy = (userId: string) =>
+      withUser(apiDb, userId, (tx) =>
+        tx.select().from(documentFigures).where(eq(documentFigures.documentId, id)),
+      );
+    expect(await seenBy(alice)).toHaveLength(2);
+    expect(await seenBy(bob)).toHaveLength(0);
+    await db.delete(documents).where(eq(documents.id, id));
+    expect(
+      await db.select().from(documentFigures).where(eq(documentFigures.documentId, id)),
+    ).toEqual([]);
+  });
+
+  it("n'écrit ni objet ni ligne d'illustration si l'écriture échoue ou si la lecture n'est plus sienne", async () => {
+    const id = await received();
+    const attempt = await claim(id);
+    const figures = [
+      { figureIndex: 1, pageIndex: 0, label: "x", decorative: false, width: 1, height: 1 },
+    ];
+    const broken = async () => {
+      throw new Error("stockage en panne");
+    };
+    await expect(
+      completeDocumentIngest(db, id, { ...text, attempt, figures }, broken),
+    ).rejects.toThrow("stockage");
+    expect((await row(id))?.status).toBe("processing");
+    expect(await pagesOf(id)).toEqual([]);
+
+    await claim(id);
+    let written = 0;
+    expect(
+      await completeDocumentIngest(
+        db,
+        id,
+        { ...text, attempt, figures },
+        async () => void written++,
+      ),
+    ).toBe(false);
+    expect(written).toBe(0);
+  });
+
+  it("l'élève ne peut pas écrire d'illustration", async () => {
+    const id = await received();
+    const error = await withUser(apiDb, alice, (tx) =>
+      tx.insert(documentFigures).values({
+        documentId: id,
+        figureIndex: 1,
+        pageIndex: 0,
+        label: "x",
+        width: 1,
+        height: 1,
+      }),
+    ).catch((e: unknown) => String((e as { cause?: unknown }).cause ?? e));
+    expect(String(error)).toMatch(/permission denied/);
   });
 
   it("n'enregistre pas deux fois la même lecture", async () => {

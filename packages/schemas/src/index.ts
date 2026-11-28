@@ -490,6 +490,22 @@ export const DocumentPages = z.object({
 });
 export type DocumentPages = z.infer<typeof DocumentPages>;
 
+/**
+ * GET /v1/documents/:id/figures — illustrations repérées sur la photo du cours (STU-101).
+ * `label` est écrit par le modèle : donnée non fiable, affichée comme texte.
+ */
+export const DocumentFigure = z.object({
+  index: z.number().int().min(1),
+  page: z.number().int().min(0),
+  label: z.string(),
+  decorative: z.boolean(),
+  width: z.number().int().min(1),
+  height: z.number().int().min(1),
+});
+export type DocumentFigure = z.infer<typeof DocumentFigure>;
+export const DocumentFigures = z.object({ figures: z.array(DocumentFigure) });
+export type DocumentFigures = z.infer<typeof DocumentFigures>;
+
 export const DocumentList = z.object({ documents: z.array(DocumentSummary) });
 export type DocumentList = z.infer<typeof DocumentList>;
 

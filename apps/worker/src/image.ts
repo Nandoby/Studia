@@ -63,3 +63,42 @@ export async function prepareImage(source: Uint8Array): Promise<PreparedImage> {
     throw new ImageError();
   }
 }
+
+/** Plus grand côté d'une illustration découpée (STU-101) : assez pour une carte lisible. */
+export const FIGURE_MAX_EDGE_PX = 1200;
+/** Marge ajoutée autour de la zone repérée, en part de l'image : le modèle serre un peu trop. */
+const FIGURE_MARGIN = 0.015;
+
+/**
+ * Découpe une illustration dans la photo nettoyée. `box` en millièmes de l'image, comme rendu par
+ * le repérage (`parseFigures`). La photo nettoyée n'a déjà plus de métadonnées ; le réencodage
+ * n'en ajoute pas.
+ */
+export async function cropFigure(
+  source: Uint8Array,
+  box: readonly [number, number, number, number],
+): Promise<{ data: Uint8Array; width: number; height: number }> {
+  try {
+    const image = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" });
+    const { width: W = 0, height: H = 0 } = await image.metadata();
+    const [x0, y0, x1, y1] = box.map((v) => v / 1000) as [number, number, number, number];
+    const left = Math.max(0, Math.floor((x0 - FIGURE_MARGIN) * W));
+    const top = Math.max(0, Math.floor((y0 - FIGURE_MARGIN) * H));
+    const right = Math.min(W, Math.ceil((x1 + FIGURE_MARGIN) * W));
+    const bottom = Math.min(H, Math.ceil((y1 + FIGURE_MARGIN) * H));
+    const { data, info } = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS })
+      .timeout({ seconds: TIMEOUT_S })
+      .extract({ left, top, width: right - left, height: bottom - top })
+      .resize({
+        width: FIGURE_MAX_EDGE_PX,
+        height: FIGURE_MAX_EDGE_PX,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .jpeg({ quality: 85, mozjpeg: true })
+      .toBuffer({ resolveWithObject: true });
+    return { data, width: info.width, height: info.height };
+  } catch {
+    throw new ImageError();
+  }
+}
