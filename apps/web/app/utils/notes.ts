@@ -18,6 +18,14 @@ export type NotesFailure = (typeof FAILURES)[number] | "generic";
 export const notesFailureOf = (code: string | null | undefined): NotesFailure =>
   FAILURES.find((known) => known === code) ?? "generic";
 
-/** Libellé du type d'un point (`notes.point.*`) ; une définition se lit par son terme. */
-export const pointLabelKey = (point: NotePoint): string | null =>
-  point.type === "definition" && point.term ? null : `notes.point.${point.type}`;
+/**
+ * Habillage de chaque type de point (STU-099) : une couleur d'onglet (texte `on-tab`, paire
+ * testée dans CONTRAST_PAIRS) et une icône décorative. La couleur n'est jamais seule à porter le
+ * sens : le libellé du type est écrit à côté.
+ */
+export const POINT_STYLE = {
+  definition: { icon: "definition", tab: "bg-tab-blue", edge: "border-tab-blue" },
+  rule: { icon: "rule", tab: "bg-tab-apricot", edge: "border-tab-apricot" },
+  fact: { icon: "fact", tab: "bg-tab-mint", edge: "border-tab-mint" },
+  example: { icon: "example", tab: "bg-tab-pink", edge: "border-tab-pink" },
+} as const satisfies Record<NotePoint["type"], { icon: string; tab: string; edge: string }>;
