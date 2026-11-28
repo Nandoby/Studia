@@ -90,6 +90,41 @@ const stillMine = (id: string, attempt: string) =>
   );
 
 /**
+ * Remplace le fichier stocké par sa copie sans métadonnées (STU-094) : `write` écrit l'objet
+ * pendant que la ligne est verrouillée, puis type et taille suivent. Une suppression par l'API
+ * attend ce verrou pour effacer la ligne, puis efface l'objet une seconde fois : une copie écrite
+ * ici ne peut donc pas survivre au document. Si `write` échoue, rien n'est enregistré.
+ * `stale` : document repris par une autre lecture ; `gone` : supprimé. Rien n'est écrit alors.
+ */
+export function replaceDocumentFile(
+  db: Db,
+  id: string,
+  file: { attempt: string; mime: string; bytes: number },
+  write: () => Promise<void>,
+): Promise<"replaced" | "stale" | "gone"> {
+  return db.transaction(async (tx) => {
+    const [mine] = await tx
+      .select({ id: documents.id })
+      .from(documents)
+      .where(stillMine(id, file.attempt))
+      .for("update");
+    if (!mine) {
+      const [alive] = await tx
+        .select({ id: documents.id })
+        .from(documents)
+        .where(and(eq(documents.id, id), isNull(documents.deletedAt)));
+      return alive ? "stale" : "gone";
+    }
+    await write();
+    await tx
+      .update(documents)
+      .set({ mime: file.mime, bytes: file.bytes })
+      .where(eq(documents.id, id));
+    return "replaced";
+  });
+}
+
+/**
  * Enregistre le texte lu, page par page, et rend le document utilisable. Faux si le document a
  * été supprimé ou n'est plus en cours de lecture : rien n'est alors écrit.
  */

@@ -92,6 +92,22 @@ describe.skipIf(!configured)("stockage S3 (STU-016)", () => {
     await store.delete(k);
   });
 
+  it("remplace un objet par une version écrite par le serveur (STU-094)", async () => {
+    const k = key();
+    const signed = await store.presignPut(k, {
+      mime: "application/pdf",
+      bytes: pdf.byteLength,
+      expiresS: 60,
+    });
+    await upload(signed.url, signed.headers, pdf);
+
+    const cleaned = new TextEncoder().encode("version nettoyée");
+    await store.write(k, cleaned, { mime: "image/jpeg" });
+    expect(await store.head(k)).toEqual({ bytes: cleaned.byteLength });
+    expect(new TextDecoder().decode(await store.read(k, 100))).toBe("version nettoyée");
+    await store.delete(k);
+  });
+
   it("copie puis supprime, sans erreur pour un objet absent", async () => {
     const from = key();
     const to = key();

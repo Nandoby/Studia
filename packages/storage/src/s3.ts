@@ -101,6 +101,16 @@ export function createS3Store(config: S3Config): S3Store {
       return Buffer.concat(chunks);
     },
 
+    async write(key, content, { mime }) {
+      const res = await call(urlOf(key), {
+        method: "PUT",
+        headers: { "content-type": mime },
+        body: content,
+      });
+      await res.body?.cancel().catch(() => undefined);
+      if (!res.ok) throw new StorageError("write", res.status);
+    },
+
     async copy(from, to) {
       const res = await call(urlOf(to), {
         method: "PUT",

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb, withUser, type Db } from "./client.ts";
 import {
   claimDocumentIngest,
   completeDocumentIngest,
   failDocumentIngest,
+  replaceDocumentFile,
   sweepDocumentIngests,
 } from "./document-lifecycle.ts";
 import { documentPages, documents, users } from "./schema/index.ts";
@@ -150,6 +151,66 @@ describe.skipIf(!baseUrl)("lecture d'un document par le worker (STU-018)", () =>
     expect(await failDocumentIngest(db, hidden, { attempt, error: "unreadable" })).toBe(false);
     expect(await pagesOf(hidden)).toEqual([]);
     expect((await row(hidden))?.status).toBe("processing");
+  });
+
+  it("remplace le fichier sous verrou et note le type et la taille de la copie (STU-094)", async () => {
+    const id = await received({ mime: "image/png", bytes: 5000 });
+    const first = await claim(id);
+    const file = { mime: "image/jpeg", bytes: 1200 };
+    let writes = 0;
+    const write = async () => void writes++;
+    expect(await replaceDocumentFile(db, id, { ...file, attempt: first }, write)).toBe("replaced");
+    expect(writes).toBe(1);
+    expect(await row(id)).toMatchObject({ ...file, status: "processing" });
+
+    // L'écriture échoue : rien n'est enregistré, l'erreur remonte.
+    const again = { attempt: first, mime: "image/webp", bytes: 1 };
+    const broken = async () => {
+      throw new Error("stockage en panne");
+    };
+    await expect(replaceDocumentFile(db, id, again, broken)).rejects.toThrow("stockage");
+    expect((await row(id))?.mime).toBe("image/jpeg");
+
+    // Repris par une autre lecture : l'ancien preneur n'écrit rien.
+    const second = await claim(id);
+    expect(await replaceDocumentFile(db, id, again, write)).toBe("stale");
+    expect(writes).toBe(1);
+
+    // Supprimé : rien n'est écrit, la copie ne peut pas survivre au document.
+    await db.delete(documents).where(eq(documents.id, id));
+    expect(await replaceDocumentFile(db, id, { ...file, attempt: second }, write)).toBe("gone");
+    const hidden = await received();
+    const attempt = await claim(hidden);
+    await db.update(documents).set({ deletedAt: new Date() }).where(eq(documents.id, hidden));
+    expect(await replaceDocumentFile(db, hidden, { ...file, attempt }, write)).toBe("gone");
+    expect(writes).toBe(1);
+  });
+
+  it("une suppression attend la fin de l'écriture de la copie (STU-094)", async () => {
+    const id = await received();
+    const attempt = await claim(id);
+    let release!: () => void;
+    const writing = new Promise<void>((resolve) => (release = resolve));
+    const events: string[] = [];
+    const replacing = replaceDocumentFile(
+      db,
+      id,
+      { attempt, mime: "image/jpeg", bytes: 10 },
+      async () => {
+        events.push("écriture");
+        await writing;
+      },
+    );
+    await vi.waitFor(() => expect(events).toEqual(["écriture"]));
+    const deleting = withUser(apiDb, alice, (tx) =>
+      tx.delete(documents).where(eq(documents.id, id)),
+    ).then(() => events.push("ligne supprimée"));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(events).toEqual(["écriture"]);
+    release();
+    expect(await replacing).toBe("replaced");
+    await deleting;
+    expect(events).toEqual(["écriture", "ligne supprimée"]);
   });
 
   it("n'enregistre pas deux fois la même lecture", async () => {

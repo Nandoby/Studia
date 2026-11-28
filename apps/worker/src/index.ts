@@ -9,6 +9,7 @@ import {
   failDocumentIngest,
   failGeneration,
   failStaleGenerations,
+  replaceDocumentFile,
   sweepDocumentIngests as sweepIngestRows,
 } from "@studia/db";
 import {
@@ -60,6 +61,7 @@ const ingestDeps: IngestDeps = {
     claim: (id) => claimDocumentIngest(pool.db, id),
     complete: (id, result) => completeDocumentIngest(pool.db, id, result),
     fail: (id, failure) => failDocumentIngest(pool.db, id, failure),
+    replaceFile: (id, file, write) => replaceDocumentFile(pool.db, id, file, write),
   },
   files: config.storage ? createS3Store(config.storage) : null,
   llm,

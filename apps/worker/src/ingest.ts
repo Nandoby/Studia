@@ -10,7 +10,7 @@ import {
 } from "@studia/prompts";
 import { UPLOAD_TYPES } from "@studia/schemas";
 import { StorageError, type ObjectStore } from "@studia/storage";
-import { ImageError } from "./image.ts";
+import { ImageError, type PreparedImage } from "./image.ts";
 
 /** Accès à la base, injecté : les fonctions de `@studia/db` en production, un faux en test. */
 export interface IngestStore {
@@ -28,15 +28,24 @@ export interface IngestStore {
       costMicroEur?: number;
     },
   ): Promise<boolean>;
+  /**
+   * Remplace le fichier stocké par sa copie nettoyée (STU-094) : `write` s'exécute pendant que
+   * la ligne est verrouillée, et seulement si cette lecture est toujours la sienne.
+   */
+  replaceFile(
+    id: string,
+    file: { attempt: string; mime: string; bytes: number },
+    write: () => Promise<void>,
+  ): Promise<"replaced" | "stale" | "gone">;
 }
 
 export interface IngestDeps {
   store: IngestStore;
   /** Null si le stockage n'est pas configuré : la lecture échoue proprement. */
-  files: Pick<ObjectStore, "read"> | null;
+  files: Pick<ObjectStore, "read" | "write" | "delete"> | null;
   /** Null sans clé : la lecture échoue proprement, le document reste listé. */
   llm: LlmClient | null;
-  prepareImage(source: Uint8Array): Promise<PageImage>;
+  prepareImage(source: Uint8Array): Promise<PreparedImage>;
   /** Durée maximale de l'appel au modèle ; au-delà il est annulé. */
   timeoutMs?: number;
 }
@@ -88,19 +97,60 @@ export async function processIngest(
   if (!IMAGE_MIMES.has(document.mime)) return fail("unsupported");
   if (!deps.files || !deps.llm) return retryOr("unavailable");
 
-  let image: PageImage;
+  const files = deps.files;
+  /**
+   * Fichier inutilisable : il ne sera jamais lu, et l'original garderait ses métadonnées
+   * jusqu'à la purge. Effacé une fois l'échec enregistré par ce worker (STU-094).
+   */
+  const discardUnreadable = async (): Promise<IngestOutcome> => {
+    const recorded = await deps.store.fail(documentId, {
+      attempt: document.attempt,
+      error: "unreadable",
+    });
+    log({ documentId, outcome: "failed", error: "unreadable" });
+    if (recorded) {
+      await files.delete(document.storageKey).catch(() => {
+        log({ documentId, warning: "metadata_retained" });
+      });
+    }
+    return "failed";
+  };
+  const maxBytes = UPLOAD_TYPES[document.mime as keyof typeof UPLOAD_TYPES].maxBytes;
+  let prepared: PreparedImage;
   try {
-    const maxBytes = UPLOAD_TYPES[document.mime as keyof typeof UPLOAD_TYPES].maxBytes;
-    image = await deps.prepareImage(await deps.files.read(document.storageKey, maxBytes));
+    prepared = await deps.prepareImage(await files.read(document.storageKey, maxBytes));
   } catch (err) {
-    if (err instanceof ImageError) return fail("unreadable");
+    if (err instanceof ImageError) return discardUnreadable();
     // Fichier disparu ou plus gros qu'au contrôle : inutile de réessayer.
     if (err instanceof StorageError && (err.status === 404 || err.status === 413)) {
-      return fail("unreadable");
+      return discardUnreadable();
     }
     // Panne du stockage, ou du réseau avant toute réponse (erreur de `fetch`, délai dépassé).
     return retryOr("unavailable");
   }
+
+  // STU-094 : la photo déposée est remplacée par sa copie sans métadonnées (position GPS,
+  // appareil, date) avant tout appel au modèle. Une copie qui dépasserait la limite de dépôt ne
+  // pourrait plus être relue : on garde alors la copie réduite.
+  const kept = prepared.stored.data.byteLength <= maxBytes ? prepared.stored : prepared.model;
+  let replaced;
+  try {
+    replaced = await deps.store.replaceFile(
+      documentId,
+      { attempt: document.attempt, mime: kept.mime, bytes: kept.data.byteLength },
+      () => files.write(document.storageKey, kept.data, { mime: kept.mime }),
+    );
+  } catch {
+    // Au dernier essai, l'original reste en place avec ses métadonnées jusqu'à la purge.
+    if (lastAttempt) log({ documentId, warning: "metadata_retained" });
+    return retryOr("unavailable");
+  }
+  // Supprimé entre-temps, ou repris par une lecture plus récente : rien n'a été écrit.
+  if (replaced !== "replaced") {
+    log({ documentId, outcome: "skipped" });
+    return "skipped";
+  }
+  const image: PageImage = prepared.model;
 
   let result;
   try {

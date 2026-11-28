@@ -25,6 +25,7 @@ export {
   failDocumentIngest,
   incomingKey,
   INGEST_STALE_MINUTES,
+  replaceDocumentFile,
   sweepDocumentIngests,
   type ClaimedDocument,
   type DocumentIngestFailure,
