@@ -140,6 +140,30 @@ test("lecture : la photo est lue, son texte s'affiche avec ses formules", async 
   await expect(page.getByRole("heading", { level: 1, name: fr.documents.title })).toBeVisible();
 });
 
+test("lecture : la photo du cours s'affiche avec le texte lu (STU-098)", async ({ page }) => {
+  const open = await readCourse(page);
+  // Le worker ne tourne pas : la photo, servie par l'API une fois lue, est jouée ici.
+  await page.route(/\/v1\/documents\/[0-9a-f-]{36}\/file$/, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: PNG }),
+  );
+  await open.click();
+  const photo = page.getByTestId("photo");
+  await expect(photo).toBeVisible();
+  await expect(photo).toHaveAttribute(
+    "alt",
+    fr.documents.photo.alt.replace("{title}", "pythagore"),
+  );
+  await expect(page.getByText(fr.documents.photo.caption)).toBeVisible();
+  await expectNoA11yViolations(page);
+});
+
+test("lecture : sans photo disponible, seul le texte lu s'affiche", async ({ page }) => {
+  // API réelle : la lecture jouée n'est pas finie en base, la photo n'est donc pas servie.
+  await (await readCourse(page)).click();
+  await expect(page.getByRole("article")).toBeVisible();
+  await expect(page.getByTestId("photo")).toHaveCount(0);
+});
+
 test("lecture : une photo illisible est expliquée, sans lien vers un texte", async ({ page }) => {
   await openDocuments(page);
   await pick(page, "floue.png", "image/png", PNG);

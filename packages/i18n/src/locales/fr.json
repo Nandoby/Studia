@@ -422,6 +422,10 @@
       "loadError": "Impossible d’afficher ce document pour l’instant. Réessaie dans un moment.",
       "retry": "Réessayer",
       "page": "Page {n}"
+    },
+    "photo": {
+      "alt": "Photo de ton cours « {title} »",
+      "caption": "La photo de ton cours, telle que tu l’as déposée. Ouvre-la pour l’agrandir."
     }
   },
   "quiz": {
