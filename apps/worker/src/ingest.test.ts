@@ -3,7 +3,13 @@ import { LlmError, type LlmClient, type LlmRequest, type LlmResult } from "@stud
 import { createMemoryStore, StorageError } from "@studia/storage";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ImageError, MAX_EDGE_PX, MAX_INPUT_PIXELS, prepareImage } from "./image.ts";
+import {
+  ImageError,
+  MAX_EDGE_PX,
+  MAX_INPUT_PIXELS,
+  prepareImage,
+  STORED_MAX_EDGE_PX,
+} from "./image.ts";
 import { IngestRetry, processIngest, type IngestDeps } from "./ingest.ts";
 
 const DOC: ClaimedDocument = {
@@ -15,6 +21,8 @@ const DOC: ClaimedDocument = {
   attempt: "2026-11-15 10:00:00.123456+00",
 };
 const A = { attempt: DOC.attempt };
+/** Copie nettoyée rendue par la fausse préparation. */
+const CLEAN = new Uint8Array([7, 7, 7, 7]);
 
 const done = (text: string, stopReason: LlmResult["stopReason"] = "end"): LlmResult => ({
   text,
@@ -43,12 +51,26 @@ function setup(answer: LlmResult | Error = done("# Cours\n\n$a^2+b^2=c^2$")) {
     claim: vi.fn(async (): Promise<ClaimedDocument | null> => DOC),
     complete: vi.fn(async () => true),
     fail: vi.fn(async () => true),
+    // Comme la base : `write` n'est appelé que si la lecture est toujours celle de ce worker.
+    replaceFile: vi.fn(
+      async (
+        _id: string,
+        _file: unknown,
+        write: () => Promise<void>,
+      ): Promise<"replaced" | "stale" | "gone"> => {
+        await write();
+        return "replaced";
+      },
+    ),
   };
   const deps: IngestDeps = {
     store,
     files,
     llm,
-    prepareImage: async () => ({ mime: "image/jpeg", data: new Uint8Array([9]) }),
+    prepareImage: async () => ({
+      stored: { mime: "image/jpeg", data: CLEAN },
+      model: { mime: "image/jpeg", data: new Uint8Array([9]) },
+    }),
   };
   return { deps, store, files, requests };
 }
@@ -148,6 +170,7 @@ describe("lecture d'un document (STU-018)", () => {
   it("laisse la file réessayer quand le stockage est en panne", async () => {
     const { deps } = setup();
     deps.files = {
+      ...createMemoryStore(),
       read: async () => {
         throw new StorageError("read", 503);
       },
@@ -163,6 +186,7 @@ describe("lecture d'un document (STU-018)", () => {
     expect(store.fail).toHaveBeenCalledWith(DOC.id, { ...A, error: "unavailable" });
 
     deps.files = {
+      ...createMemoryStore(),
       read: async () => {
         throw new DOMException("délai dépassé", "TimeoutError");
       },
@@ -170,6 +194,69 @@ describe("lecture d'un document (STU-018)", () => {
     store.fail.mockClear();
     expect(await processIngest(deps, DOC.id, true)).toBe("failed");
     expect(store.fail).toHaveBeenCalledWith(DOC.id, { ...A, error: "unavailable" });
+  });
+
+  it("remplace la photo stockée par sa copie nettoyée avant d'appeler le modèle (STU-094)", async () => {
+    const { deps, store, files } = setup();
+    let storedWhenCalled: Uint8Array | undefined;
+    const llm = deps.llm as LlmClient;
+    const complete = llm.complete.bind(llm);
+    llm.complete = async (request) => {
+      storedWhenCalled = await files.read(DOC.storageKey, 100);
+      return complete(request);
+    };
+
+    expect(await processIngest(deps, DOC.id)).toBe("ready");
+    expect(storedWhenCalled).toEqual(CLEAN);
+    expect(await files.read(DOC.storageKey, 100)).toEqual(CLEAN);
+    expect(store.replaceFile).toHaveBeenCalledWith(
+      DOC.id,
+      { ...A, mime: "image/jpeg", bytes: CLEAN.byteLength },
+      expect.any(Function),
+    );
+  });
+
+  it("garde la copie réduite si la copie nettoyée dépasse la limite de dépôt", async () => {
+    const { deps, store, files } = setup();
+    const model = { mime: "image/jpeg" as const, data: new Uint8Array([9]) };
+    deps.prepareImage = async () => ({
+      stored: { mime: "image/jpeg", data: new Uint8Array(20 * 1024 * 1024 + 1) },
+      model,
+    });
+    expect(await processIngest(deps, DOC.id)).toBe("ready");
+    expect(await files.read(DOC.storageKey, 100)).toEqual(model.data);
+    expect(store.replaceFile).toHaveBeenCalledWith(
+      DOC.id,
+      { ...A, mime: "image/jpeg", bytes: 1 },
+      expect.any(Function),
+    );
+  });
+
+  it("n'écrit rien et s'arrête si le document a été supprimé ou repris entre-temps", async () => {
+    for (const verdict of ["gone", "stale"] as const) {
+      const { deps, store, files, requests } = setup();
+      store.replaceFile.mockResolvedValueOnce(verdict);
+      expect(await processIngest(deps, DOC.id)).toBe("skipped");
+      expect(await files.read(DOC.storageKey, 100)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(requests).toHaveLength(0);
+      expect(store.complete).not.toHaveBeenCalled();
+    }
+  });
+
+  it("réessaie si la copie nettoyée ne peut pas être écrite, sans appeler le modèle", async () => {
+    const { deps, store, requests } = setup();
+    deps.files = {
+      ...createMemoryStore(),
+      read: async () => new Uint8Array([1, 2, 3]),
+      write: async () => {
+        throw new StorageError("write", 503);
+      },
+    };
+    await expect(processIngest(deps, DOC.id, false)).rejects.toBeInstanceOf(IngestRetry);
+    expect(await processIngest(deps, DOC.id, true)).toBe("failed");
+    expect(store.fail).toHaveBeenCalledWith(DOC.id, { ...A, error: "unavailable" });
+    expect(requests).toHaveLength(0);
+    expect(logs.join("\n")).toContain("metadata_retained");
   });
 
   it("n'insiste pas sur une erreur définitive du modèle", async () => {
@@ -198,35 +285,90 @@ describe("préparation d'une photo", () => {
   const photo = (width: number, height: number) =>
     sharp({ create: { width, height, channels: 3, background: "#336699" } });
 
-  it("réduit une grande photo et la réencode en JPEG", async () => {
+  it("réduit une grande photo pour le modèle et la réencode en JPEG", async () => {
     const source = await photo(4000, 3000).png().toBuffer();
-    const prepared = await prepareImage(source);
-    const meta = await sharp(prepared.data).metadata();
-    expect(prepared.mime).toBe("image/jpeg");
+    const { model } = await prepareImage(source);
+    const meta = await sharp(model.data).metadata();
+    expect(model.mime).toBe("image/jpeg");
     expect(meta.format).toBe("jpeg");
     expect(meta.width).toBe(MAX_EDGE_PX);
     expect(meta.height).toBe(1500);
   });
 
-  it("n'agrandit pas une petite image", async () => {
-    const prepared = await prepareImage(await photo(300, 200).webp().toBuffer());
-    expect((await sharp(prepared.data).metadata()).width).toBe(300);
+  it("garde dans le stockage une copie en JPEG plus fine, bornée elle aussi", async () => {
+    const { stored } = await prepareImage(await photo(6000, 3000).png().toBuffer());
+    const meta = await sharp(stored.data).metadata();
+    expect(stored.mime).toBe("image/jpeg");
+    expect(meta.format).toBe("jpeg");
+    expect([meta.width, meta.height]).toEqual([STORED_MAX_EDGE_PX, 2048]);
+
+    const small = await prepareImage(await photo(3000, 2000).webp().toBuffer());
+    expect((await sharp(small.stored.data).metadata()).width).toBe(3000);
   });
 
-  it("retire les métadonnées de la photo (position, appareil) et applique l'orientation", async () => {
+  it("n'agrandit pas une petite image", async () => {
+    const prepared = await prepareImage(await photo(300, 200).webp().toBuffer());
+    expect((await sharp(prepared.model.data).metadata()).width).toBe(300);
+    expect((await sharp(prepared.stored.data).metadata()).width).toBe(300);
+  });
+
+  it("retire des deux copies les métadonnées (position, appareil) et applique l'orientation", async () => {
     const source = await photo(400, 200)
-      .withExif({ IFD0: { Make: "TelephoneSecret" }, IFD3: { GPSLatitudeRef: "N" } })
+      .withExif({
+        IFD0: { Make: "TelephoneSecret" },
+        IFD3: { GPSLatitudeRef: "N", GPSLatitude: "48/1 51/1 24/1" },
+      })
       .withMetadata({ orientation: 6 })
       .jpeg()
       .toBuffer();
     expect(Buffer.from(source).includes("TelephoneSecret")).toBe(true);
 
     const prepared = await prepareImage(source);
-    const meta = await sharp(prepared.data).metadata();
-    expect(Buffer.from(prepared.data).includes("TelephoneSecret")).toBe(false);
-    expect(meta.exif).toBeUndefined();
-    // Orientation 6 : la photo est tournée d'un quart de tour.
-    expect([meta.width, meta.height]).toEqual([200, 400]);
+    for (const copy of [prepared.stored, prepared.model]) {
+      const meta = await sharp(copy.data).metadata();
+      expect(Buffer.from(copy.data).includes("TelephoneSecret")).toBe(false);
+      expect(meta.exif).toBeUndefined();
+      expect(meta.xmp).toBeUndefined();
+      expect(meta.iptc).toBeUndefined();
+      expect(meta.orientation).toBeUndefined();
+      // Orientation 6 : la photo est tournée d'un quart de tour.
+      expect([meta.width, meta.height]).toEqual([200, 400]);
+    }
+  });
+
+  it("retire le profil de couleur et les commentaires d'un JPEG", async () => {
+    const jpeg = await photo(300, 200).withIccProfile("p3").jpeg().toBuffer();
+    // Segment COM (FF FE) glissé juste après le marqueur de début d'image.
+    const text = Buffer.from("CommentaireSecret");
+    const length = Buffer.from([0, text.byteLength + 2]);
+    const source = Buffer.concat([
+      jpeg.subarray(0, 2),
+      Buffer.from([0xff, 0xfe]),
+      length,
+      text,
+      jpeg.subarray(2),
+    ]);
+    expect((await sharp(source).metadata()).icc).toBeDefined();
+
+    const { stored } = await prepareImage(source);
+    const meta = await sharp(stored.data).metadata();
+    expect(meta.icc).toBeUndefined();
+    expect(meta.comments).toBeUndefined();
+    expect(Buffer.from(stored.data).includes("CommentaireSecret")).toBe(false);
+  });
+
+  it("retire aussi les métadonnées d'un PNG ou d'un WebP", async () => {
+    for (const format of ["png", "webp"] as const) {
+      const source = await photo(300, 200)
+        .withExif({ IFD0: { Make: "TelephoneSecret" } })
+        .withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/">LieuSecret</x:xmpmeta>')
+        .toFormat(format)
+        .toBuffer();
+      expect(Buffer.from(source).includes("TelephoneSecret")).toBe(true);
+      const { stored } = await prepareImage(source);
+      expect(Buffer.from(stored.data).includes("TelephoneSecret")).toBe(false);
+      expect(Buffer.from(stored.data).includes("LieuSecret")).toBe(false);
+    }
   });
 
   it("refuse avant décodage une image aux dimensions démesurées", async () => {

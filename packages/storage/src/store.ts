@@ -27,6 +27,11 @@ export interface ObjectStore {
    * l'appelant fixe la limite d'après ce qu'il attend, jamais d'après ce que le stockage annonce.
    */
   read(key: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Écrit un objet produit par le serveur (remplace l'objet existant). Réservé au worker :
+   * le navigateur, lui, n'envoie que par URL signée.
+   */
+  write(key: string, content: Uint8Array, file: { mime: string }): Promise<void>;
   /** Copie côté stockage, sans faire transiter le fichier. */
   copy(from: string, to: string): Promise<void>;
   /** Sans erreur si l'objet n'existe pas. */

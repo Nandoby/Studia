@@ -148,11 +148,17 @@ export function documentRoutes(deps: DocumentDeps) {
       tx.select(COLUMNS).from(documents).where(eq(documents.id, id)),
     ).then((rows) => rows[0]);
 
-  /** Fichier refusé : ni objet ni ligne ne restent. */
+  /**
+   * Fichier refusé ou supprimé : ni objet ni ligne ne restent. Le fichier d'abord (stockage en
+   * panne : la ligne reste, on peut recommencer), puis la ligne, puis le fichier une seconde
+   * fois : le worker n'écrit sa copie nettoyée que la ligne verrouillée (STU-094), donc une
+   * copie écrite pendant la suppression l'a été avant que la ligne disparaisse.
+   */
   async function discard(userId: string, id: string) {
     await store().delete(incomingKey(userId, id));
     await store().delete(documentKey(userId, id));
     await withUser(deps.apiDb, userId, (tx) => tx.delete(documents).where(eq(documents.id, id)));
+    await store().delete(documentKey(userId, id));
   }
 
   // POST /v1/documents — annonce d'un fichier ; répond avec l'URL d'envoi.

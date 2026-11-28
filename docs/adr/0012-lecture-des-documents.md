@@ -2,7 +2,7 @@
 
 - **Statut** : Accepté
 - **Date** : 2026-11-15
-- **Tickets** : STU-018
+- **Tickets** : STU-018, STU-094
 - **Complète** : ADR-0011 (dépôt de fichiers), ADR-0008 (générations)
 
 ## Contexte
@@ -18,10 +18,19 @@ des photos de cahier prises au téléphone : écriture manuscrite, formules, sch
 1. **Mise en file** — après le contrôle du fichier (`POST /v1/documents/:id/complete`), l'API
    dépose un job dans la file `ingest` (un job par document, identifiant du job = identifiant du
    document, trois essais). File indisponible : le dépôt reste acquis.
-2. **Préparation** — le worker lit le fichier dans le stockage (taille bornée), le redresse, le
-   réduit (2000 px au plus grand côté) et le réencode en JPEG avec `sharp`. Le réencodage ne
-   garde aucune métadonnée : ni position GPS, ni appareil, ni date ne partent chez le
-   fournisseur du modèle.
+2. **Préparation** — le worker lit le fichier dans le stockage (taille bornée), le redresse et
+   le réencode en JPEG avec `sharp`. Le réencodage ne garde aucune métadonnée (position GPS,
+   appareil, date, XMP, IPTC) : rien de tout cela ne part chez le fournisseur du modèle.
+   **Fichier stocké (STU-094)** : la photo déposée est aussitôt remplacée, à la même clé, par
+   une copie nettoyée (4096 px au plus grand côté, JPEG) ; `documents.mime` et `bytes` suivent
+   (`replaceDocumentFile`, sous le jeton de la prise en charge). Une copie qui dépasserait la
+   limite de dépôt est remplacée par la copie réduite. L'objet est écrit pendant que la ligne
+   est verrouillée (`SELECT … FOR UPDATE`), et seulement si la lecture est toujours celle de ce
+   worker ; la suppression par l'API efface le fichier, la ligne (qui attend ce verrou), puis
+   le fichier une seconde fois : une copie ne survit jamais à son document. Arrêt entre
+   l'écriture et la validation : le fichier est déjà nettoyé, la ligne garde l'ancien type
+   jusqu'au nouvel essai, qui la corrige. Le modèle reçoit une copie réduite (2000 px), tirée
+   de la copie nettoyée.
 3. **Transcription** — prompt versionné `TRANSCRIBE_PROMPT` (`packages/prompts`, tâche
    `transcribe`, modèle par défaut). Le modèle recopie en Markdown, formules en LaTeX ; il ne
    résume pas, ne corrige pas, ne résout rien. Une page sans texte lisible donne un marqueur
@@ -70,7 +79,10 @@ tout texte de l'élève.
 
 - Le worker a besoin du stockage (`S3_*`, mêmes variables que l'API) et de `sharp` (binaire
   natif, externe au bundle, installé par `pnpm deploy --prod`).
-- Le fichier **stocké** garde ses métadonnées : seule la copie envoyée au modèle est nettoyée.
+- Le fichier **stocké** ne garde aucune métadonnée dès sa première lecture. Seuls restent
+  l'original d'une photo que `sharp` ne sait pas décoder (lecture `unreadable`) et celui dont
+  l'écriture de la copie a échoué au dernier essai (`unavailable`), jusqu'à la purge
+  (30 jours). Entre le dépôt et la lecture (quelques secondes), l'original est en place.
 - `GET /v1/documents/:id/pages` rend le texte lu ; `DocumentSummary` porte `reading` et
   `readingError`. L'écran `/documents` suit la lecture et mène à `/documents/:id`.
 - En production, l'appel au modèle passe par un fournisseur hébergé en UE (ADR-0002) : l'API
@@ -83,6 +95,5 @@ tout texte de l'élève.
 - **Plafond de dépense global** du worker, et reprises du SDK du modèle désactivées pour ce
   travail (la file réessaie déjà).
 - **Nouvel essai** d'une lecture en échec sans redéposer le fichier.
-- **Métadonnées du fichier stocké** (position GPS d'une photo) : à retirer au dépôt.
 - **Relecture par l'élève** du texte lu, et capture de plusieurs pages (STU-073).
 - **Découpage et index** (STU-019), puis génération d'exercices à partir du cours.

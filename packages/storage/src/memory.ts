@@ -30,6 +30,7 @@ export function createMemoryStore(): MemoryStore {
       if (object.byteLength > maxBytes) throw new StorageError("read", 413);
       return object;
     },
+    write: async (key, content) => void objects.set(key, content),
     copy: async (from, to) => {
       const object = objects.get(from);
       if (!object) throw new StorageError("copy", 404);
