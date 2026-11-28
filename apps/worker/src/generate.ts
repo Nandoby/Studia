@@ -11,7 +11,11 @@ import {
   MODERATION_PROMPT,
   moderationFlag,
   moderationUserMessage,
+  NOTES_PROMPT,
+  notesText,
+  notesUserMessage,
   parseModeration,
+  parseNotes,
   parseQuiz,
   parseTutorTurn,
   QUIZ_PROMPT,
@@ -64,7 +68,10 @@ export type GenerationFailure =
   | "refused"
   | "truncated"
   | "invalid_output"
-  /** Quiz (ADR-0013) : cours supprimé ou vide depuis la demande, ou trop long pour un seul quiz. */
+  /**
+   * Quiz (ADR-0013) ou fiche (ADR-0014) : cours supprimé ou vide depuis la demande, ou trop long
+   * pour une seule génération.
+   */
   | "document_unavailable"
   | "document_too_long"
   /** Modération (ADR-0010) : contenu refusé, ou élève en détresse à orienter vers de l'aide. */
@@ -79,6 +86,8 @@ const MAX_TOKENS = 6000;
 const TUTOR_MAX_TOKENS = 1500;
 /** Cinq questions avec explications et citations, réflexion comprise. */
 const QUIZ_MAX_TOKENS = 8000;
+/** Une fiche de trente points avec leurs passages, réflexion comprise. */
+const NOTES_MAX_TOKENS = 10_000;
 /** Le verdict de modération tient en une ligne ; au-delà de ce délai, on répond sans lui. */
 const MODERATION_MAX_TOKENS = 200;
 const MODERATION_ATTEMPTS = 2;
@@ -264,6 +273,37 @@ const runQuiz: Runner = async ({ deps, llm, generation, pages }) => {
   return { usage: total, output: quiz };
 };
 
+/**
+ * Fiche de révision tirée d'un cours (ADR-0014), sur le même modèle que le quiz : rien n'est
+ * montré avant la fin, chaque point de leçon est appuyé sur un passage retrouvé dans le cours, et
+ * ce qui sera montré est classé à son tour.
+ */
+const runNotes: Runner = async ({ deps, llm, generation, pages }) => {
+  const result = await withTimeout(deps.timeoutMs ?? 120_000, (abort) =>
+    llm.complete({
+      task: "notes",
+      system: NOTES_PROMPT.system,
+      document: quizDocument(pages),
+      messages: [{ role: "user", content: notesUserMessage(generation.locale) }],
+      maxTokens: NOTES_MAX_TOKENS,
+      signal: abort.signal,
+    }),
+  );
+  const usage = usageOf(result);
+  if (result.stopReason === "refusal") throw new Failure("refused", usage);
+  if (result.stopReason === "max_tokens") throw new Failure("truncated", usage);
+  const notes = parseNotes(result.text, pages);
+  if (!notes) throw new Failure("invalid_output", usage);
+
+  const check = await moderate(deps, llm, notesText(notes));
+  const total = totalUsage(usage, check.usage) ?? usage;
+  if (check.outcome === "unreadable" || check.flags.includes("moderation_unavailable")) {
+    throw new Failure("moderation_failed", total);
+  }
+  if (check.outcome !== "ok") throw new Failure("moderated", total);
+  return { usage: total, output: notes };
+};
+
 interface Moderation {
   /** « unreadable » : aucun verdict lisible malgré une seconde tentative. */
   outcome: ModerationVerdict["verdict"] | "unreadable";
@@ -340,7 +380,11 @@ const RUNNERS: Partial<Record<ClaimedGeneration["type"], Runner>> = {
   solution: runSolution,
   tutor: runTutor,
   quiz: runQuiz,
+  notes: runNotes,
 };
+
+/** Générations qui partent du texte lu d'un document de l'élève, jamais d'un énoncé saisi. */
+const FROM_DOCUMENT: ReadonlySet<ClaimedGeneration["type"]> = new Set(["quiz", "notes"]);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -365,7 +409,7 @@ export async function processGeneration(deps: GenerateDeps, generationId: string
     const run = RUNNERS[generation.type];
     if (!run) throw new Failure("unsupported");
     // Cours supprimé avant le traitement : la génération a perdu son document.
-    if (generation.type === "quiz" && !generation.documentId) {
+    if (FROM_DOCUMENT.has(generation.type) && !generation.documentId) {
       throw new Failure("document_unavailable");
     }
     // Une génération part soit d'un énoncé saisi, soit du texte lu d'un document de l'élève.
@@ -375,7 +419,7 @@ export async function processGeneration(deps: GenerateDeps, generationId: string
       const read = await deps.store.documentPages(generation.documentId, generation.userId);
       const text = read ? quizDocument(read).trim() : "";
       if (!read || text === "") throw new Failure("document_unavailable");
-      // Jamais de coupe silencieuse : un quiz sur un cours tronqué ignorerait la fin.
+      // Jamais de coupe silencieuse : un quiz ou une fiche sur un cours tronqué ignorerait la fin.
       if (text.length > QUIZ_SOURCE_MAX_CHARS) throw new Failure("document_too_long");
       pages = read;
       input = text;

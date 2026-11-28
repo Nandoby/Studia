@@ -60,8 +60,8 @@ export async function startGeneration(
   userId: string,
   request:
     | { type: "solution" | "tutor"; input: string; exam?: boolean }
-    /** Génération à partir d'un document de l'élève, déjà lu (STU-030). */
-    | { type: "quiz"; documentId: string; locale?: string | undefined },
+    /** Génération à partir d'un document de l'élève, déjà lu : quiz (STU-030), fiche (STU-027). */
+    | { type: "quiz" | "notes"; documentId: string; locale?: string | undefined },
 ): Promise<string> {
   const input = "input" in request ? request.input : null;
   const exam = "exam" in request ? (request.exam ?? false) : false;

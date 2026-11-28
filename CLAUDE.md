@@ -97,6 +97,9 @@ docs/            ADR (docs/adr/NNNN-titre.md), architecture
   le worker relit le cours (`documentPagesFor`), le fait classer, puis valide le quiz en entier
   (`parseQuiz`) : une question dont la citation n'est pas mot pour mot dans le cours est
   écartée. Lecture par `GET /v1/quizzes/:id`, correction à l'écran, score non enregistré.
+- Fiche de révision (ADR-0014) : `{ type: "notes", documentId }`, même chemin que le quiz
+  (`parseNotes`). Leçon → fiche de cours, chaque point appuyé sur un passage retrouvé mot pour
+  mot ; exercices → fiche méthode, jamais les devoirs (`reusesDocument`). `GET /v1/notes/:id`.
 - Crédits : réservation avant appel, ajustement sur `usage` réel, remboursement sur échec ;
   `credit_ledger` en append-only. Chaque `generation` enregistre tokens et coût.
 - SSE : événements `status | delta | step | artifact | usage | done | error`, reprise via

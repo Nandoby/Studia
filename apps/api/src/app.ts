@@ -19,7 +19,7 @@ import {
 } from "./modules/platform/generation-create.ts";
 import { generationHistoryRoutes } from "./modules/platform/generation-history.ts";
 import { generationRoutes } from "./modules/platform/generation-stream.ts";
-import { quizRoutes } from "./modules/platform/quiz.ts";
+import { notesRoutes, quizRoutes } from "./modules/platform/course-artifacts.ts";
 
 export const API_VERSION = pkg.version;
 
@@ -101,6 +101,10 @@ export function createApp(deps: AppDeps) {
   app.route(
     "/v1/quizzes",
     quizRoutes({ ...deps, rateLimit: (key, rule) => deps.consent.allow(key, rule) }),
+  );
+  app.route(
+    "/v1/notes",
+    notesRoutes({ ...deps, rateLimit: (key, rule) => deps.consent.allow(key, rule) }),
   );
   // Le fichier lui-même ne passe pas par l'API : seulement son annonce (nom, type, taille).
   app.use("/v1/documents/*", smallBody);

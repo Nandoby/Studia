@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createDb, documents, eq, generations, sql, users } from "@studia/db";
 import { createTestDatabase, type TestDatabase } from "@studia/db/testing";
-import { QuizDetail } from "@studia/schemas";
+import { NotesDetail, QuizDetail } from "@studia/schemas";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AuthService } from "../identity/auth.ts";
-import { quizRoutes } from "./quiz.ts";
+import { notesRoutes, quizRoutes } from "./course-artifacts.ts";
 
 try {
   process.loadEnvFile(new URL("../../../../../.env", import.meta.url));
@@ -24,7 +24,7 @@ const QUIZ = {
   })),
 };
 
-describe.skipIf(!baseUrl)("GET /v1/quizzes/:id (STU-030)", () => {
+describe.skipIf(!baseUrl)("GET /v1/quizzes/:id (STU-030) et /v1/notes/:id (STU-027)", () => {
   let testDb: TestDatabase;
   let owner: ReturnType<typeof createDb>;
   let apiPool: ReturnType<typeof createDb>;
@@ -82,10 +82,8 @@ describe.skipIf(!baseUrl)("GET /v1/quizzes/:id (STU-030)", () => {
     testDb = await createTestDatabase(baseUrl as string);
     owner = createDb(testDb.ownerUrl, { max: 1 });
     apiPool = createDb(testDb.urlAs("studia_api"), { max: 2 });
-    app = new Hono().route(
-      "/v1/quizzes",
-      quizRoutes({ auth, apiDb: apiPool.db, rateLimit: async () => allowed }),
-    );
+    const deps = { auth, apiDb: apiPool.db, rateLimit: async () => allowed };
+    app = new Hono().route("/v1/quizzes", quizRoutes(deps)).route("/v1/notes", notesRoutes(deps));
   }, 60_000);
 
   afterAll(async () => {
@@ -187,5 +185,66 @@ describe.skipIf(!baseUrl)("GET /v1/quizzes/:id (STU-030)", () => {
     for (const id of [theirs, solution, randomUUID(), "pas-un-id"]) {
       expect((await get(user, id)).status).toBe(404);
     }
+  });
+  describe("fiche de révision (STU-027)", () => {
+    const NOTES = {
+      kind: "lesson",
+      title: "Pythagore",
+      objective: "le théorème de Pythagore",
+      sections: [
+        {
+          title: "Le théorème",
+          points: [1, 2, 3].map((n) => ({
+            type: "fact",
+            text: `Point ${n}`,
+            source: { page: 0, quote: "une phrase entière du cours" },
+          })),
+        },
+      ],
+    };
+    const read = (userId: string | null, id: string) =>
+      app.request(`/v1/notes/${id}`, { headers: userId ? { "x-test-user": userId } : {} });
+
+    it("rend la fiche prête avec son cours, sans coût ni modèle", async () => {
+      const user = await newUser();
+      const documentId = await course(user);
+      const id = await insert(user, {
+        type: "notes",
+        documentId,
+        status: "succeeded",
+        output: NOTES,
+        costMicroEur: 99,
+      });
+      const res = await read(user, id);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const raw = await res.json();
+      expect(JSON.stringify(raw)).not.toMatch(/cost|model|moderation/i);
+      const body = NotesDetail.parse(raw);
+      expect(body).toMatchObject({
+        status: "succeeded",
+        document: { id: documentId, title: "Cours de maths" },
+        error: null,
+      });
+      expect(body.notes?.title).toBe("Pythagore");
+    });
+
+    it("ne rend ni un quiz, ni la fiche d'un autre élève, ni un résultat illisible", async () => {
+      const user = await newUser();
+      const other = await newUser();
+      const quiz = await insert(user, { status: "succeeded", output: QUIZ });
+      expect((await read(user, quiz)).status).toBe(404);
+      const notes = await insert(user, { type: "notes", status: "succeeded", output: NOTES });
+      expect((await get(user, notes)).status).toBe(404);
+      expect((await read(other, notes)).status).toBe(404);
+
+      const broken = await insert(user, {
+        type: "notes",
+        status: "succeeded",
+        output: { kind: "x" },
+      });
+      const body = NotesDetail.parse(await (await read(user, broken)).json());
+      expect(body).toMatchObject({ status: "failed", error: "invalid_output", notes: null });
+    });
   });
 });
